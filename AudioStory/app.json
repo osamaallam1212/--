@@ -14,7 +14,9 @@
       ]
     },
     "plugins": [
-      "./plugins/withNoRestart"
+      "./plugins/withNoRestart",
+      "expo-sharing",
+      "expo-status-bar"
     ]
   }
 }
