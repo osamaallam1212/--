@@ -202,6 +202,7 @@ object OnnxToNcnn {
       val mb = ch.map(FileChannel.MapMode.READ_ONLY, 0, size)
       val idx = index(mb, size)
       val spec = R.getJSONObject("spec")
+      val f32 = R.optString("precision", "fp16") == "fp32" // fp32 ⇒ المصفوفات اللي كانت fp16 بتتكتب float32 (بعلامة 0)
       val ents: JSONArray = R.getJSONArray("entries")
       val o = Out(tmp)
       try {
@@ -213,7 +214,8 @@ object OnnxToNcnn {
             val sp = spec.getJSONObject(src)
             val K = sp.getInt("K"); val N = sp.getInt("N")
             if (n != K.toLong() * N) throw IllegalStateException("size mismatch $src")
-            o.i32(FP16_TAG)
+            o.i32(if (f32) 0 else FP16_TAG)
+            val put: (Float) -> Unit = if (f32) { v -> o.f32(v) } else { v -> o.h16(v) }
             if (sp.getString("op") == "nbits") {
               val bs = sp.getInt("bs"); val nb = (K + bs - 1) / bs
               val qt = idx[sp.getString("q")] ?: throw IllegalStateException("missing ${sp.getString("q")}")
@@ -228,7 +230,7 @@ object OnnxToNcnn {
                 for (k in 0 until K) {
                   val blk = k / bs
                   val z = if (zp != null) zp[r * nb + blk] else 128f
-                  o.h16(((row[k].toInt() and 0xff).toFloat() - z) * sc[r * nb + blk])
+                  put(((row[k].toInt() and 0xff).toFloat() - z) * sc[r * nb + blk])
                 }
               }
             } else {
@@ -236,14 +238,15 @@ object OnnxToNcnn {
               val z = floats(mb, idx[sp.getString("zp")] ?: throw IllegalStateException("missing zp"))
               val s = floats(mb, idx[sp.getString("s")] ?: throw IllegalStateException("missing scale"))
               val q = floats(mb, qt) // [K×N]
-              for (r in 0 until N) for (k in 0 until K) o.h16((q[k * N + r] - z[r]) * s[r])
+              for (r in 0 until N) for (k in 0 until K) put((q[k * N + r] - z[r]) * s[r])
             }
-            if ((n * 2) % 4 != 0L) o.pad(2)
+            if (!f32 && (n * 2) % 4 != 0L) o.pad(2)
           } else {
             val t = idx[src] ?: throw IllegalStateException("missing $src")
             val a = floats(mb, t)
             if (a.size.toLong() != n) throw IllegalStateException("size mismatch $src")
-            if (dt == "fp16") { o.i32(FP16_TAG); for (v in a) o.h16(v); if ((n * 2) % 4 != 0L) o.pad(2) }
+            if (dt == "fp16" && f32) { o.i32(0); for (v in a) o.f32(v) }
+            else if (dt == "fp16") { o.i32(FP16_TAG); for (v in a) o.h16(v); if ((n * 2) % 4 != 0L) o.pad(2) }
             else for (v in a) o.f32(v)
           }
           progress?.invoke((i + 1).toDouble() / ents.length())

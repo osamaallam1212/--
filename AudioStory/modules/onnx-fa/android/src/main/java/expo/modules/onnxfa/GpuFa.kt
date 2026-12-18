@@ -10,7 +10,7 @@ import java.io.File
 // (لحد ما المستخدم يجرّب تاني من «اختبار المعالجات»).
 object GpuFa {
   @JvmStatic external fun nInfo(): String
-  @JvmStatic external fun nLoad(param: String, bin: String, gpu: Boolean, threads: Int, fp16arith: Boolean): Long
+  @JvmStatic external fun nLoad(param: String, bin: String, gpu: Boolean, threads: Int, fp16: Boolean): Long
   @JvmStatic external fun nRun(h: Long, x: FloatArray): FloatArray
   @JvmStatic external fun nFree(h: Long)
 
@@ -95,11 +95,11 @@ object GpuFa {
     val inf = JSONObject(guarded(ctx, "info") { nInfo() })
     if (inf.optInt("count", 0) <= 0) throw IllegalStateException("مفيش GPU بيدعم Vulkan في الموبايل ده")
     if (inf.optInt("type", -1) == 3) throw IllegalStateException("الـ Vulkan هنا بيشتغل على المعالج نفسه (مش GPU حقيقي)")
-    val fp16a = inf.optBoolean("fp16arith", false)
+    // fp32 كامل: نتيجة الـ GPU مطابقة للموديل الأصلي (اتجربت: نفس توقيت كل كلمة بالظبط)
     val t0 = System.currentTimeMillis()
-    val h = guarded(ctx, "load") { nLoad(p, File(bin).absolutePath, true, threads, fp16a) }
+    val h = guarded(ctx, "load") { nLoad(p, File(bin).absolutePath, true, threads, false) }
     handle = h; loadedParam = p; loadedGpu = true
-    return mapOf("reused" to false, "ep" to "gpu", "gpuName" to inf.optString("name"), "fp16arith" to fp16a, "loadMs" to (System.currentTimeMillis() - t0).toDouble())
+    return mapOf("reused" to false, "ep" to "gpu", "gpuName" to inf.optString("name"), "precision" to "fp32", "loadMs" to (System.currentTimeMillis() - t0).toDouble())
   }
 
   // x = صوت مطبّع ⇒ Pair(T,K) + logits

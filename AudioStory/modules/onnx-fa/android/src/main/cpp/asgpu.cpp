@@ -64,8 +64,8 @@ static std::string as_info() {
 #endif
 }
 
-// تحميل الموديل: gpu=true ⇒ Vulkan، fp16 (تخزين + حساب لو الكارت بيدعمه)
-static Model* as_load(const std::string& param, const std::string& bin, bool gpu, int threads, bool fp16arith, std::string& err) {
+// تحميل الموديل: gpu=true ⇒ Vulkan. fp16=false ⇒ كله fp32 (الأدق: مطابق للموديل الأصلي) — ده اللي التطبيق بيستخدمه
+static Model* as_load(const std::string& param, const std::string& bin, bool gpu, int threads, bool fp16, std::string& err) {
 #if AS_NCNN
   bool useGpu = gpu && ncnn::get_gpu_count() > 0;
   if (gpu && !useGpu) { err = "no Vulkan GPU"; return nullptr; }
@@ -73,9 +73,10 @@ static Model* as_load(const std::string& param, const std::string& bin, bool gpu
   m->gpu = useGpu;
   m->net.opt.use_vulkan_compute = useGpu;
   m->net.opt.num_threads = threads > 0 ? threads : 4;
-  m->net.opt.use_fp16_packed = true;
-  m->net.opt.use_fp16_storage = true;
-  m->net.opt.use_fp16_arithmetic = useGpu && fp16arith;
+  m->net.opt.use_fp16_packed = fp16;
+  m->net.opt.use_fp16_storage = fp16;
+  m->net.opt.use_fp16_arithmetic = useGpu && fp16;
+  m->net.opt.use_bf16_storage = false;
   m->net.opt.lightmode = true;
   if (useGpu) m->net.set_vulkan_device(ncnn::get_default_gpu_index());
   if (m->net.load_param(param.c_str()) != 0) { delete m; err = "load_param failed"; return nullptr; }
@@ -83,7 +84,7 @@ static Model* as_load(const std::string& param, const std::string& bin, bool gpu
   LOGI("model loaded gpu=%d", (int)useGpu);
   return m;
 #else
-  (void)param; (void)bin; (void)gpu; (void)threads; (void)fp16arith;
+  (void)param; (void)bin; (void)gpu; (void)threads; (void)fp16;
   err = "GPU runner not built for this CPU architecture";
   return nullptr;
 #endif
@@ -148,9 +149,9 @@ JNIEXPORT jstring JNICALL Java_expo_modules_onnxfa_GpuFa_nInfo(JNIEnv* env, jcla
   return env->NewStringUTF(as_info().c_str());
 }
 
-JNIEXPORT jlong JNICALL Java_expo_modules_onnxfa_GpuFa_nLoad(JNIEnv* env, jclass, jstring jparam, jstring jbin, jboolean gpu, jint threads, jboolean fp16arith) {
+JNIEXPORT jlong JNICALL Java_expo_modules_onnxfa_GpuFa_nLoad(JNIEnv* env, jclass, jstring jparam, jstring jbin, jboolean gpu, jint threads, jboolean fp16) {
   std::string err;
-  Model* m = as_load(jstr(env, jparam), jstr(env, jbin), gpu, threads, fp16arith, err);
+  Model* m = as_load(jstr(env, jparam), jstr(env, jbin), gpu, threads, fp16, err);
   if (!m) { throwJ(env, err); return 0; }
   return (jlong)(intptr_t)m;
 }

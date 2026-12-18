@@ -5988,7 +5988,7 @@ async function faBackend(model) {
           log(want === 'mms' ? '📥 تجهيز موديل MMS الكبير على الموبايل (أول مرة بيتنزّل ~364MB — يفضّل واي فاي)…' : '📥 تجهيز الموديل ' + BG.name + ' على الموبايل (أول مرة بيتنزّل ' + BG.size + ' — يفضّل واي فاي)…', 'info');
           procReset('fa');
           const epReq = !procAndroid() ? 'cpu' : PROC === 'gpu' ? 'gpu' : PROC === 'npu' ? (PROC2 === 'gpu' ? 'nnapi>gpu' : 'nnapi>cpu') : 'cpu';
-          if (epReq !== 'cpu') log('🧠 المحاذاة (' + BG.name + ') على ' + PROC_NAME[PROC] + (PROC === 'npu' ? ' — والتاني ' + PROC_NAME[PROC2] : '') + (/gpu/.test(epReq) ? ' — أول مرة على الـ GPU بيتعمل نسخة منه على الموبايل (~630MB، مرة واحدة بس)' : ''), 'info');
+          if (epReq !== 'cpu') log('🧠 المحاذاة (' + BG.name + ') على ' + PROC_NAME[PROC] + (PROC === 'npu' ? ' — والتاني ' + PROC_NAME[PROC2] : '') + (/gpu/.test(epReq) ? ' — أول مرة على الـ GPU بيتعمل نسخة منه على الموبايل (~1.3GB، مرة واحدة بس)' : ''), 'info');
           const r = await N.fa.load(p => { prog(p); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '📥 موديل ' + BG.name + ': ' + Math.round(p * 100) + '%'; }, ECO ? 2 : CORES, want, epReq);
           $('chunkInfo').style.display = 'none';
           const pv = parseVocab(JSON.parse(r.vocab));
