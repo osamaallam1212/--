@@ -38,6 +38,31 @@ class WorkService : Service() {
       }
     }
 
+    // 5.4.0: إشعار تنبيه منفصل (مش الإشعار الثابت) — بيظهر كل ما عملية ترجع للمعالج العادي (CPU) أو تقف بسبب
+    const val ALERT_CHANNEL = "audiostory_alert"
+    private var alertSeq = 0
+    fun alert(ctx: Context, title: String, text: String): Boolean {
+      val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(ALERT_CHANNEL) == null) {
+        val ch = NotificationChannel(ALERT_CHANNEL, "تنبيهات المعالج", NotificationManager.IMPORTANCE_DEFAULT)
+        ch.description = "تنبيه لما عملية ترجع للمعالج العادي (CPU) بدل المعالج اللي اخترته"
+        nm.createNotificationChannel(ch)
+      }
+      @Suppress("DEPRECATION")
+      val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, ALERT_CHANNEL) else Notification.Builder(ctx)
+      val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+      if (launch != null) {
+        launch.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+        b.setContentIntent(PendingIntent.getActivity(ctx, 2, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+      }
+      b.setSmallIcon(android.R.drawable.stat_sys_warning)
+      b.setContentTitle(title)
+      b.setContentText(text)
+      b.setStyle(Notification.BigTextStyle().bigText(text))
+      b.setAutoCancel(true)
+      return try { nm.notify(4800 + (alertSeq++ % 50), b.build()); true } catch (e: Exception) { false }
+    }
+
     private fun newBuilder(ctx: Context): Notification.Builder {
       return if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else legacyBuilder(ctx)
     }

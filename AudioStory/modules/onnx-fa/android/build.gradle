@@ -12,6 +12,26 @@ android {
     versionCode 1
     versionName "1.0.0"
     consumerProguardFiles 'proguard-rules.pro'
+    // 5.4.0: مشغّل الـ GPU (ncnn + Vulkan) — C++
+    externalNativeBuild {
+      cmake {
+        arguments "-DANDROID_STL=c++_shared"
+        cppFlags "-std=c++17"
+      }
+    }
+  }
+  ndkVersion rootProject.ext.has('ndkVersion') ? rootProject.ext.ndkVersion : "27.1.12297006"
+  externalNativeBuild {
+    cmake {
+      path "CMakeLists.txt"
+      version "3.22.1"
+    }
+  }
+  // libc++_shared.so بييجي من React Native نفسه — مانكرّروش
+  packagingOptions {
+    jniLibs {
+      excludes += ["**/libc++_shared.so"]
+    }
   }
 }
 

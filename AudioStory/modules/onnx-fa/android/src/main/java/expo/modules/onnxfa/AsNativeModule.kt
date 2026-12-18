@@ -337,6 +337,16 @@ class AsNativeModule : Module() {
     }
 
     // صفحة التطبيق (WebView) تفضل بأولوية عالية حتى وهي مش ظاهرة ⇒ أندرويد مايقفلهاش وإنت برّه التطبيق
+    // 5.4.0: إشعار «رجعت للـ CPU» (أو وقف) — بيطلب إذن الإشعارات لو مش متاح
+    AsyncFunction("notifyAlert") { title: String, text: String ->
+      val c = ctx()
+      if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        val act = appContext.currentActivity
+        if (act != null) act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4713)
+        false
+      } else WorkService.alert(c, title, text)
+    }
+
     AsyncFunction("pinWebViews") { promise: Promise ->
       val act = appContext.currentActivity
       if (act == null || Build.VERSION.SDK_INT < 26) promise.resolve(0)

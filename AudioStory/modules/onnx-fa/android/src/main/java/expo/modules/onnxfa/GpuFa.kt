@@ -1,0 +1,100 @@
+package expo.modules.onnxfa
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+
+// 5.4.0: موديل المحاذاة على الـ GPU (ncnn + Vulkan).
+// حماية من الكراش: قبل أي شغل على الـ GPU بنسجّل علامة «شغال»، وبنشيلها بعده.
+// لو التطبيق اتقفل فجأة والعلامة موجودة ⇒ المرة الجاية الـ GPU بيتقفل تلقائياً ونرجع للـ CPU بإشعار
+// (لحد ما المستخدم يجرّب تاني من «اختبار المعالجات»).
+object GpuFa {
+  @JvmStatic external fun nInfo(): String
+  @JvmStatic external fun nLoad(param: String, bin: String, gpu: Boolean, threads: Int, fp16arith: Boolean): Long
+  @JvmStatic external fun nRun(h: Long, x: FloatArray): FloatArray
+  @JvmStatic external fun nFree(h: Long)
+
+  private const val PREFS = "asgpu"
+  @Volatile private var libOk: Boolean? = null
+  var libErr = ""
+  @Volatile var handle = 0L
+  var loadedParam: String? = null
+  var loadedGpu = false
+
+  fun lib(): Boolean {
+    libOk?.let { return it }
+    val ok = try { System.loadLibrary("asgpu"); true } catch (e: Throwable) { libErr = e.message ?: e.toString(); false }
+    libOk = ok
+    return ok
+  }
+
+  private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  // لو آخر مرة التطبيق وقع والـ GPU شغال ⇒ نقفل الـ GPU (ونرجّع السبب)
+  fun crashBlock(ctx: Context): String {
+    val p = prefs(ctx)
+    if (p.getBoolean("inflight", false)) {
+      p.edit().putBoolean("inflight", false).putString("blocked", "التطبيق اتقفل فجأة وهو شغال على الـ GPU المرة اللي فاتت (" + p.getString("stage", "") + ")").apply()
+    }
+    return p.getString("blocked", "") ?: ""
+  }
+
+  fun unblock(ctx: Context) { prefs(ctx).edit().remove("blocked").putBoolean("inflight", false).apply() }
+
+  fun <T> guarded(ctx: Context, stage: String, f: () -> T): T {
+    val p = prefs(ctx)
+    p.edit().putBoolean("inflight", true).putString("stage", stage).commit()
+    try { return f() } finally { p.edit().putBoolean("inflight", false).apply() }
+  }
+
+  fun info(ctx: Context): Map<String, Any?> {
+    val m = HashMap<String, Any?>()
+    m["lib"] = lib()
+    if (!lib()) { m["error"] = "مكتبة الـ GPU مش موجودة في النسخة دي ($libErr)"; m["available"] = false; return m }
+    try {
+      val j = JSONObject(guarded(ctx, "info") { nInfo() })
+      val it = j.keys()
+      while (it.hasNext()) { val k = it.next(); m[k] = j.get(k) }
+    } catch (e: Throwable) { m["error"] = e.message ?: e.toString() }
+    val count = (m["count"] as? Number)?.toInt() ?: 0
+    val type = (m["type"] as? Number)?.toInt() ?: -1
+    m["blocked"] = crashBlock(ctx)
+    m["available"] = count > 0 && type != 3 && (m["blocked"] as String).isEmpty()
+    if (count > 0 && type == 3) m["error"] = "الـ Vulkan هنا بيشتغل على المعالج نفسه (مش GPU حقيقي)"
+    return m
+  }
+
+  fun free() {
+    val h = handle
+    handle = 0L; loadedParam = null
+    if (h != 0L) try { nFree(h) } catch (e: Throwable) { }
+  }
+
+  fun load(ctx: Context, param: String, bin: String, threads: Int): Map<String, Any?> {
+    if (!lib()) throw IllegalStateException("مكتبة الـ GPU مش موجودة ($libErr)")
+    val blocked = crashBlock(ctx)
+    if (blocked.isNotEmpty()) throw IllegalStateException(blocked)
+    val p = File(param).absolutePath
+    if (handle != 0L && loadedParam == p && loadedGpu) return mapOf("reused" to true, "ep" to "gpu")
+    free()
+    if (!File(p).exists() || !File(bin).exists()) throw IllegalStateException("ملفات موديل الـ GPU مش موجودة")
+    val inf = JSONObject(guarded(ctx, "info") { nInfo() })
+    if (inf.optInt("count", 0) <= 0) throw IllegalStateException("مفيش GPU بيدعم Vulkan في الموبايل ده")
+    if (inf.optInt("type", -1) == 3) throw IllegalStateException("الـ Vulkan هنا بيشتغل على المعالج نفسه (مش GPU حقيقي)")
+    val fp16a = inf.optBoolean("fp16arith", false)
+    val t0 = System.currentTimeMillis()
+    val h = guarded(ctx, "load") { nLoad(p, File(bin).absolutePath, true, threads, fp16a) }
+    handle = h; loadedParam = p; loadedGpu = true
+    return mapOf("reused" to false, "ep" to "gpu", "gpuName" to inf.optString("name"), "fp16arith" to fp16a, "loadMs" to (System.currentTimeMillis() - t0).toDouble())
+  }
+
+  // x = صوت مطبّع ⇒ Pair(T,K) + logits
+  fun run(ctx: Context, x: FloatArray): Triple<Int, Int, FloatArray> {
+    val h = handle
+    if (h == 0L) throw IllegalStateException("موديل الـ GPU مش محمّل")
+    val r = guarded(ctx, "run") { nRun(h, x) }
+    val T = r[0].toInt(); val K = r[1].toInt()
+    if (T <= 0 || K <= 0 || r.size != 2 + T * K) throw IllegalStateException("مخرجات الـ GPU شكلها غلط")
+    return Triple(T, K, r.copyOfRange(2, r.size))
+  }
+}
