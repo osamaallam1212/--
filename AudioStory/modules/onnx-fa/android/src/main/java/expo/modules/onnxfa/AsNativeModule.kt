@@ -273,6 +273,69 @@ class AsNativeModule : Module() {
       mapOf("where" to name)
     }
 
+    // ── 5.4.0 «وضع NPU»: محرك الكلام اللي في النظام (على الجهاز) ──
+    // كله في خيط لوحده: الشغل ده بياخد وقت ومايصحش يقفل طابور باقي الأوامر
+    AsyncFunction("npuInfo") { lang: String, promise: Promise ->
+      Thread {
+        try { promise.resolve(NpuSpeech.info(ctx(), lang)) }
+        catch (e: Throwable) { promise.reject("ERR_NPU", e.message ?: e.toString(), e) }
+      }.start()
+    }
+
+    // إذن الميكروفون: بعض المحركات بترفض من غيره حتى لو الصوت جاي من ملف
+    AsyncFunction("npuEnsureMic") { promise: Promise ->
+      Thread {
+        try {
+          val c = ctx()
+          if (NpuSpeech.micGranted(c)) { promise.resolve(true); return@Thread }
+          val act = appContext.currentActivity
+          if (act == null || Build.VERSION.SDK_INT < 23) { promise.resolve(false); return@Thread }
+          main.post { try { act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4713) } catch (e: Exception) { } }
+          var waited = 0
+          while (waited < 30000 && !NpuSpeech.micGranted(c)) { Thread.sleep(300); waited += 300 }
+          promise.resolve(NpuSpeech.micGranted(c))
+        } catch (e: Throwable) { promise.resolve(false) }
+      }.start()
+    }
+
+    AsyncFunction("npuRecognizeFile") { raw: String, start: Double, count: Double, lang: String, timing: Boolean, chunkSec: Int, promise: Promise ->
+      Thread {
+        try { promise.resolve(NpuSpeech.recognizeFile(ctx(), raw, start.toLong(), count.toLong(), lang, timing, chunkSec)) }
+        catch (e: NpuSpeech.NpuError) { promise.reject(e.code, e.message ?: e.code, e) }
+        catch (e: Throwable) { promise.reject("ERR_NPU", e.message ?: e.toString(), e) }
+      }.start()
+    }
+
+    // قطعة من شغل التطبيق: PCM 16kHz mono int16 بصيغة base64
+    AsyncFunction("npuRecognizeB64") { b64: String, lang: String, timing: Boolean, chunkSec: Int, promise: Promise ->
+      Thread {
+        try {
+          var raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+          // لو جاية WAV (فيها هيدر) نشيل الهيدر
+          if (raw.size > 44 && raw[0] == 'R'.code.toByte() && raw[1] == 'I'.code.toByte() && raw[2] == 'F'.code.toByte() && raw[3] == 'F'.code.toByte()) raw = raw.copyOfRange(44, raw.size)
+          promise.resolve(NpuSpeech.recognizePcm(ctx(), raw, lang, timing, chunkSec))
+        }
+        catch (e: NpuSpeech.NpuError) { promise.reject(e.code, e.message ?: e.code, e) }
+        catch (e: Throwable) { promise.reject("ERR_NPU", e.message ?: e.toString(), e) }
+      }.start()
+    }
+
+    AsyncFunction("npuCancel") { NpuSpeech.cancelReq = true; true }
+
+    AsyncFunction("npuDownload") { lang: String, promise: Promise ->
+      Thread { try { promise.resolve(NpuSpeech.download(ctx(), lang)) } catch (e: Throwable) { promise.resolve(false) } }.start()
+    }
+
+    AsyncFunction("pcmToWav") { raw: String, start: Double, count: Double, out: String -> NpuSpeech.pcmToWav(raw, start.toLong(), count.toLong(), out) }
+
+    // نسخ تقرير الاختبار
+    AsyncFunction("copyText") { text: String ->
+      val c = ctx()
+      val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+      cm.setPrimaryClip(android.content.ClipData.newPlainText("AudioStory NPU", text))
+      true
+    }
+
     // صفحة التطبيق (WebView) تفضل بأولوية عالية حتى وهي مش ظاهرة ⇒ أندرويد مايقفلهاش وإنت برّه التطبيق
     AsyncFunction("pinWebViews") { promise: Promise ->
       val act = appContext.currentActivity

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🎧 Audio → Story Generator</title>
+<script>try{if(localStorage.getItem('npuMode')==='1')document.documentElement.classList.add('npu')}catch(e){}</script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 :root{--bg:#f6f6f6;--surface:#fff;--card:#f0f0f2;--border:#e6e6e6;--green:#34c759;--blue:#3e91ff;--red:#ff453a;--yellow:#ff8a00;--text:#1b1b1b;--muted:#8a8a8e;--radius:28px;--hl:#ffe680;--mk:#ff8a00;}
@@ -395,6 +396,43 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 .gctx button:active{transform:scale(.94)}.gctx button:disabled{opacity:.4}
 .gctx .gx-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 @media(max-width:360px){.g-board{grid-template-columns:1fr 1fr 1fr;gap:4px}.g-it,.g-pair{font-size:.66rem;padding:6px 5px}}
+/* ══ 5.4.0 «وضع NPU»: شريط أعلى الشاشة الرئيسية + الإعدادات + ثيم أبيض وأسود بتباين عالي ══ */
+.home-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 14px}
+.npu-tgl,.set-open{display:inline-flex;align-items:center;gap:8px;border:2px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-weight:900;font-size:.85rem;padding:9px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:transform .15s}
+.npu-tgl:active,.set-open:active{transform:scale(.95)}
+.npu-tgl .dot{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;background:transparent}
+.npu-tgl small{font-size:.7rem;font-weight:800;opacity:.75}
+.npu-badge{display:none;margin-inline-start:8px;padding:2px 8px;border-radius:6px;background:#000;color:#fff;font-size:.68rem;font-weight:900;letter-spacing:1.5px;vertical-align:middle;line-height:1.5;font-family:monospace,sans-serif}
+.home-verrow{display:flex;align-items:center;flex-wrap:wrap}
+#setPanel .modal-card{max-height:88vh;overflow-y:auto}
+.set-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.set-x{border:0;background:var(--card);color:var(--text);font:inherit;font-weight:900;font-size:.8rem;padding:7px 12px;border-radius:999px;cursor:pointer}
+.set-sec{font-size:.78rem;font-weight:900;color:var(--muted);margin:14px 0 6px}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border-radius:16px;background:var(--card);margin-bottom:8px}
+.set-row b{display:block;font-size:.9rem}.set-row small{display:block;font-size:.72rem;color:var(--muted);margin-top:2px;line-height:1.6}
+.set-row select{width:auto;max-width:52%;padding:8px 10px;font-size:.82rem}
+#npuLangCustom{margin:0 0 10px;font-size:.85rem;padding:10px 12px}
+.set-sub{font-size:.75rem;color:var(--muted);line-height:1.8;margin:8px 0}
+#npuTestBtn{width:100%}
+#npuTestBox{display:none;margin-top:12px}
+#npuTestStep{font-size:.8rem;font-weight:800;margin-bottom:8px}
+#npuReport{white-space:pre-wrap;direction:rtl;text-align:right;font-family:inherit;font-size:.78rem;line-height:1.85;background:var(--card);border-radius:14px;padding:12px;max-height:46vh;overflow:auto;user-select:text;-webkit-user-select:text}
+#npuTestBox .btn-row{margin-top:10px}
+html.npu{--bg:#fff;--surface:#fff;--card:#fff;--card2:#fff;--border:#000;--text:#000;--muted:#000;--blue:#000;--accent:#000;--accent2:#000;--accentSoft:#fff;--green:#000;--red:#000;--yellow:#000;--hl:#000;--mk:#000;--shadow:none;color-scheme:light}
+html.npu body{background:#fff!important;color:#000!important}
+html.npu *{box-shadow:none!important;text-shadow:none!important}
+html.npu .home-ic,html.npu .header .icon{filter:none!important}
+html.npu .pcard,html.npu .g-card,html.npu .card,html.npu .modal-card,html.npu .hset,html.npu .home-tabs,html.npu .ptop-back,html.npu .g-kid,html.npu .g-btn,html.npu .btn-ghost,html.npu .seg,html.npu .step-dot,html.npu #output,html.npu .set-row,html.npu #npuReport,html.npu .g-it,html.npu .g-pair,html.npu .gctx button,html.npu input,html.npu select,html.npu textarea{border:2px solid #000!important}
+html.npu .btn-green,html.npu .btn-blue,html.npu #runBtn,html.npu #newProj,html.npu .g-btn.pri,html.npu .htab.on,html.npu .seg button.on,html.npu .step-dot.on{background:#000!important;color:#fff!important}
+html.npu #backHome,html.npu .btn-ghost,html.npu .home-grp,html.npu .g-btn:not(.pri){background:#fff!important;color:#000!important}
+html.npu .npu-tgl{background:#000;color:#fff;border-color:#000}
+html.npu .npu-tgl .dot{background:#fff;border-color:#fff}
+html.npu .npu-badge{display:inline-block}
+html.npu .modal{background:rgba(0,0,0,.72)}
+html.npu .toast{background:#000!important;color:#fff!important;border:2px solid #fff}
+html.npu .log-err{font-weight:900;text-decoration:underline}
+html.npu .pc-bar i,html.npu .bar i,html.npu #barFill{background:#000!important}
+html.npu a{color:#000;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -414,8 +452,12 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 <!-- ══ الشاشة الرئيسية: المشاريع ══ -->
 <div id="home" class="home on">
   <div class="home-in">
+    <div class="home-bar">
+      <button class="npu-tgl" id="npuBtn" type="button" aria-pressed="false"><span class="dot"></span><span>وضع NPU</span><small id="npuState">مقفول</small></button>
+      <button class="set-open" id="setOpen" type="button">الإعدادات</button>
+    </div>
     <div class="home-top">
-      <div class="home-title"><span class="home-ic"></span><div><h2>مشاريعي</h2><p id="homeSub">كل شغلك بيتحفظ هنا تلقائياً</p><small id="homeVer" class="home-ver"></small></div></div>
+      <div class="home-title"><span class="home-ic"></span><div><h2>مشاريعي</h2><p id="homeSub">كل شغلك بيتحفظ هنا تلقائياً</p><div class="home-verrow"><small id="homeVer" class="home-ver"></small><span class="npu-badge">NPU</span></div></div></div>
       <div class="home-btns"><button class="btn btn-ghost home-new home-grp" id="newGroup" type="button">＋ مجموعة</button><button class="btn btn-green home-new" id="newProj">＋ مشروع جديد</button></div>
     </div>
     <div class="home-tabs">
@@ -521,6 +563,20 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 </div>
 <div id="modal" class="modal"><div class="modal-card"><h3 id="mTitle"></h3><p id="mText"></p><input type="text" id="mInput" style="display:none"><div class="modal-btns" id="mBtns"></div></div></div>
 <div id="toast" class="toast"></div>
+<!-- ══ 5.4.0: الإعدادات (وضع NPU + اختبار NPU) ══ -->
+<div id="setPanel" class="modal"><div class="modal-card">
+  <div class="set-h"><h3>الإعدادات</h3><button class="set-x" id="setClose" type="button">إغلاق</button></div>
+  <div class="set-sec">وضع NPU (معالج الذكاء الاصطناعي)</div>
+  <div class="set-row"><div><b>وضع NPU</b><small>التفريغ والمحاذاة على معالج الذكاء الاصطناعي في الموبايل بدل المعالج العادي. كله على الجهاز من غير نت. لو مش متاح بيرجع للعادي لوحده.</small></div><label class="sw"><input type="checkbox" id="npuChk"><i></i></label></div>
+  <div class="set-row"><div><b>لغة محرك الكلام</b><small>الافتراضي العربي (ar). المشاريع الإنجليزي بتستخدم en-US.</small></div>
+    <select id="npuLang"><option value="ar">العربية (ar)</option><option value="ar-EG">العربية — مصر (ar-EG)</option><option value="ar-SA">العربية — السعودية (ar-SA)</option><option value="ar-AE">العربية — الإمارات (ar-AE)</option><option value="ar-JO">العربية — الأردن (ar-JO)</option><option value="ar-MA">العربية — المغرب (ar-MA)</option><option value="en-US">English (en-US)</option><option value="en-GB">English (en-GB)</option></select></div>
+  <input type="text" id="npuLangCustom" maxlength="20" placeholder="أو كود لغة تاني (مثلاً ar-IQ)">
+  <button class="btn btn-green" id="npuTestBtn" type="button">اختبار NPU</button>
+  <div class="set-sub">اختار ملف صوت (MP3 / M4A / WAV…) ويطلعلك تقرير: المحرك موجود ولا لأ واسمه، قِبل ملف الصوت ولا لأ، بيدّي وقت لكل كلمة ولا لأ، العربي مدعوم ولا لأ، NNAPI اشتغل ولا رجع لـ CPU، والمدة مقارنة بالوضع العادي. الاختبار على أول دقيقة من الملف بس، ومابينزّلش أي موديل.</div>
+  <input type="file" id="npuTestFile" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4" style="display:none">
+  <div id="npuTestBox"><div id="npuTestStep"></div><pre id="npuReport"></pre>
+    <div class="btn-row"><button class="btn btn-ghost" id="npuCopy" type="button">نسخ التقرير</button><button class="btn btn-ghost" id="npuDlLang" type="button" style="display:none">نزّل حزمة اللغة</button></div></div>
+</div></div>
 <div id="ptop" class="ptop">
   <button id="backHome" class="ptop-back" type="button">‹ المشاريع</button>
   <input id="pname" class="ptop-name" type="text" maxlength="80" placeholder="اسم المشروع">
@@ -530,7 +586,7 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 
 <div class="header">
   <span class="icon"></span>
-  <h1>Audio <span>Story</span> Generator</h1>
+  <h1>Audio <span>Story</span> Generator<span class="npu-badge">NPU</span></h1>
   <p>حمّل ملف صوتي (أي حجم / أي مدة) → نص إنجليزي دقيق + ملف قصة تفاعلي جاهز</p>
 </div>
 
@@ -3206,6 +3262,34 @@ const $ = id => document.getElementById(id);
 const NATIVE = (typeof window !== 'undefined' && window.sajelNative) || null;
 let _tf = null;
 let TXT_HQ = false; // 5.3.4: تفريغ TXT بدقة عالية (موديل Large-v3-turbo)
+/* ══ 5.4.0 «وضع NPU» ══
+   شغال ⇒ التفريغ على محرك الكلام اللي في النظام (createOnDeviceSpeechRecognizer: ملف صوت + وقت لكل كلمة)،
+   و MMS على NNAPI. أي حاجة مش متاحة ⇒ الطريقة العادية (Whisper / MMS على CPU) برسالة واضحة، من غير ما التطبيق يقع. */
+let NPU_MODE = false; try { NPU_MODE = localStorage.getItem('npuMode') === '1'; } catch (e) {}
+let NPU_LANG = 'ar'; try { NPU_LANG = localStorage.getItem('npuLang') || 'ar'; } catch (e) {}
+let NPU_RUN = { off: null, used: 0 };
+const npuOk = () => !!(NATIVE && NATIVE.npu && NATIVE.platform === 'android');
+const npuLangFor = lang => (lang === 'en' ? (/^en/i.test(NPU_LANG) ? NPU_LANG : 'en-US') : NPU_LANG);
+function npuFallback(why) {
+  if (NPU_RUN.off) return;
+  NPU_RUN.off = why;
+  log('⚠️ وضع NPU: ' + why + ' — رجعنا للطريقة العادية (Whisper على المعالج العادي)', 'err');
+  try { toast('وضع NPU: رجعنا للطريقة العادية — ' + why); } catch (e) {}
+}
+// مرة في أول كل تشغيل: المحرك موجود؟ بياخد ملف صوت؟ بيدّي وقت الكلمات؟
+async function npuPrep() {
+  NPU_RUN = { off: null, used: 0 };
+  if (!npuOk()) { npuFallback('وضع NPU شغال على تطبيق أندرويد بس'); return null; }
+  try {
+    const inf = await NATIVE.npu.info(NPU_LANG);
+    if (!inf.available) throw new Error('مفيش محرك كلام على الجهاز في الموبايل ده');
+    if (!inf.audioSourceApi) throw new Error('المحرك محتاج أندرويد 13 أو أعلى عشان ياخد ملف صوت');
+    if (!inf.wordTimingApi) throw new Error('وقت كل كلمة محتاج أندرويد 14 أو أعلى');
+    try { await NATIVE.npu.mic(); } catch (e) {}
+    log('⚡ وضع NPU: التفريغ على محرك الكلام اللي في النظام' + (inf.engineName || inf.enginePkg ? ' (' + (inf.engineName || inf.enginePkg) + ')' : '') + ' — اللغة ' + NPU_LANG + ' — على الجهاز من غير نت', 'ok');
+    return inf;
+  } catch (e) { npuFallback(e.message); return null; }
+}
 let GRP_SMALL = false; // 5.3.5: قطع صغيرة (60 ثانية) في تشغيل الكل لـ TXT / الاتنين على أندرويد: نسبة حقيقية وإيقاف سريع
 function gHqSetup(ro) {
   if (!NATIVE || ro.hq === '0') return false;
@@ -3226,12 +3310,35 @@ function nativeGroupWords(segs) {
   return out.map(w => ({ text: ' ' + w.text, timestamp: [w.s, w.e] }));
 }
 async function nativeAsr(modelId, progressCb) {
-  await NATIVE.ensureModel(modelId, p => { try { progressCb && progressCb({ status: 'progress', loaded: p, total: 1 }); } catch (e) {} });
+  // 5.4.0: في «وضع NPU» Whisper مابيتحمّلش غير لو محرك الكلام فشل (رجوع للعادي)
+  const npu = NPU_MODE ? await npuPrep() : null;
+  let wReady = false;
+  const ensureW = async () => {
+    if (wReady) return;
+    const r = await NATIVE.ensureModel(modelId, p => { try { progressCb && progressCb({ status: 'progress', loaded: p, total: 1 }); } catch (e) {} }, NPU_MODE);
+    wReady = true;
+    if (NPU_MODE && r && typeof r === 'object') log(r.gpu ? '⚡ وضع NPU: Whisper شغال بتسريع GPU' : 'ℹ️ وضع NPU: Whisper (whisper.rn) على الموبايل ده بيشتغل على المعالج العادي — التسريع (GPU/NPU) مش متاح' + (r.reasonNoGPU ? ' (' + r.reasonNoGPU + ')' : ' على أندرويد في النسخة دي'), 'info');
+  };
+  if (!npu) await ensureW();
   const f = async (segment, opts) => {
     if (STOP_REQ) throw new Error('__STOP__');
     const pcm = new Int16Array(segment.length);
     for (let i = 0; i < segment.length; i++) { const v = Math.max(-1, Math.min(1, segment[i])); pcm[i] = v < 0 ? v * 32768 : v * 32767; }
     const lang = /\.en$/.test(modelId) ? 'en' : (opts && opts.language === 'english') ? 'en' : (opts && opts.language === 'arabic') ? 'ar' : 'auto';
+    if (npu && !NPU_RUN.off) {
+      try {
+        const r = await NATIVE.npu.transcribe(new Uint8Array(pcm.buffer), { lang: npuLangFor(lang), timing: true, chunkSec: 30 });
+        if (STOP_REQ) throw new Error('__STOP__');
+        if (r && r.anyWords && !r.wordTiming) throw new Error('المحرك مابيدّيش وقت لكل كلمة');
+        NPU_RUN.used++;
+        if (NPU_RUN.used === 1 && r && r.errors && r.errors.length) log('ℹ️ وضع NPU: المحرك رجّع ملاحظات: ' + r.errors.join('، '), 'info');
+        return { chunks: ((r && r.words) || []).map(w => ({ text: ' ' + w.w, timestamp: [w.s, w.e] })) };
+      } catch (e) {
+        if (STOP_REQ || e.message === '__STOP__' || e.code === 'STOPPED') throw new Error('__STOP__');
+        npuFallback('محرك الكلام: ' + e.message);
+      }
+    }
+    await ensureW();
     const r = await NATIVE.transcribe(new Uint8Array(pcm.buffer), { modelId, language: lang, threads: ECO ? 2 : CORES, hq: TXT_HQ });
     if (r && r.aborted) throw new Error('__STOP__'); // اتقطع بالإيقاف: القطعة الناقصة ماتتحفظش
     return { chunks: nativeGroupWords(r.segments || []) };
@@ -4315,7 +4422,7 @@ async function doTranscribe() {
     if (!isEnglishOnly) { opts0.language = ALIGN ? $('lang').value : 'english'; opts0.task = 'transcribe'; }
     // نقاط الحفظ: بصمة الصوت + الموديل + اللغة (للتفريغ)، ونفس الكلام + النص والإعدادات (للمحاذاة)
     if (CUR) {
-      const sigA = JSON.stringify({ f: [selectedFile.size, await fileFp(selectedFile)], model: modelId, lang: ALIGN ? $('lang').value : 'english', mode: $('fileMode').value, nat: NAT, cs: CHUNK_S, ss: STRIDE_S, big: BIG, v: 1 });
+      const sigA = JSON.stringify({ f: [selectedFile.size, await fileFp(selectedFile)], model: modelId, lang: ALIGN ? $('lang').value : 'english', mode: $('fileMode').value, nat: NAT, cs: CHUNK_S, ss: STRIDE_S, big: BIG, v: 1, ...(NPU_MODE && NAT ? { npu: NPU_LANG } : {}) });
       const sigT = sigA + '|' + JSON.stringify({ tr: TR_MODE, txt: TR_MODE === 'manual' ? hashStr($('manualText').value) : '', fa: FA_MODE, v: 1 });
       const had = await CK.begin(CUR.id, sigA, sigT);
       if (had) log('▶ استكمال من آخر نقطة: ' + had + ' قطعة صوت متفرّغة من قبل ومتحفظة — مش هتتعاد', 'ok');
@@ -5829,11 +5936,15 @@ async function faBackend(model) {
         if (av != null && av < 900) log('⚠️ الذاكرة الفاضية في الموبايل قليلة دلوقتي (' + Math.round(av) + 'MB) — هستخدم الموديل الخفيف بدل الكبير عشان التطبيق مايقفلش', 'info');
         else {
           log(want === 'mms' ? '📥 تجهيز موديل MMS الكبير على الموبايل (أول مرة بيتنزّل ~364MB — يفضّل واي فاي)…' : '📥 تجهيز الموديل ' + BG.name + ' على الموبايل (أول مرة بيتنزّل ' + BG.size + ' — يفضّل واي فاي)…', 'info');
-          const r = await N.fa.load(p => { prog(p); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '📥 موديل ' + BG.name + ': ' + Math.round(p * 100) + '%'; }, ECO ? 2 : CORES, want);
+          const r = await N.fa.load(p => { prog(p); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '📥 موديل ' + BG.name + ': ' + Math.round(p * 100) + '%'; }, ECO ? 2 : CORES, want, NPU_MODE ? 'nnapi' : 'cpu');
           $('chunkInfo').style.display = 'none';
           const pv = parseVocab(JSON.parse(r.vocab));
           // اختبار سريع (ثانية صمت) قبل البيوت: لو المحرّك مش هيقدر يشغّل الموديل نعرف فوراً ونروح للخفيف
-          await N.fa.run(new Uint8Array(32000));
+          const t1 = await N.fa.run(new Uint8Array(32000));
+          if (NPU_MODE) {
+            if (t1 && t1.ep === 'nnapi') log('⚡ وضع NPU: ' + BG.name + ' شغال على NNAPI (معالج الذكاء الاصطناعي)', 'ok');
+            else { const why = String((r && r.epError) || '').slice(0, 160); log('⚠️ وضع NPU: NNAPI ماشتغلش مع ' + BG.name + (why ? ' (' + why + ')' : '') + ' — رجع لوحده للمعالج العادي (CPU)', 'err'); try { toast('وضع NPU: MMS رجع للمعالج العادي (CPU)'); } catch (e) {} }
+          }
           log(want === 'mms' ? '✅ موديل MMS الكبير شغال على الموبايل (' + r.threads + ' أنوية)' : '✅ الموديل ' + BG.name + ' شغال على الموبايل (' + r.threads + ' أنوية)', 'ok');
           return { kind: want, ...pv, tokens: want === 'mms' ? (w, f, l) => romTokens(pv.vocab, w, f, l) : w => faTokens(pv.vocab, w),
             run: async x => { const n = x.length, b = new Int16Array(n); for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, x[i])); b[i] = v < 0 ? v * 32768 : v * 32767; }
@@ -7524,8 +7635,153 @@ async function moRun(audio, bigFile) {
    ونفس الاستكمال) وعليه علامة parent. الملفات اللي بتتضاف بتتحفظ فوراً على الجهاز تحت رقم المشروع اللي هيتعمل منها،
    فمفيش نسخ تاني وقت الإنشاء، وكله بيرجع لو التطبيق اتقفل. */
 const G_MAX = 100;
-const APP_VERSION = '5.3.7';
+const APP_VERSION = '5.4.0';
 try { const hv = document.getElementById('homeVer'); if (hv) hv.textContent = 'AudioStory ' + APP_VERSION; } catch (e) {}
+/* ══ 5.4.0: زرار «وضع NPU» + الإعدادات + «اختبار NPU» ══ */
+function npuApply(on, tell) {
+  NPU_MODE = !!on;
+  try { localStorage.setItem('npuMode', NPU_MODE ? '1' : '0'); } catch (e) {}
+  document.documentElement.classList.toggle('npu', NPU_MODE);
+  const b = $('npuBtn'); if (b) b.setAttribute('aria-pressed', NPU_MODE ? 'true' : 'false');
+  const st = $('npuState'); if (st) st.textContent = NPU_MODE ? 'شغال' : 'مقفول';
+  const c = $('npuChk'); if (c) c.checked = NPU_MODE;
+  if (npuOk()) NATIVE.npu.setMode(NPU_MODE).catch(() => {});
+  if (tell) toast(NPU_MODE ? (npuOk() ? 'وضع NPU شغال — التفريغ والمحاذاة على معالج الذكاء الاصطناعي' + (RUNNING ? ' (من التشغيل الجاي)' : '') : 'وضع NPU شغال — بس التسريع ده على تطبيق أندرويد بس')
+    : 'رجعنا للوضع العادي' + (RUNNING ? ' (من التشغيل الجاي)' : ''));
+}
+function npuLangSet(v) {
+  NPU_LANG = String(v || '').trim().replace(/[^A-Za-z0-9-]/g, '') || 'ar';
+  try { localStorage.setItem('npuLang', NPU_LANG); } catch (e) {}
+  const sel = $('npuLang'), cu = $('npuLangCustom');
+  if ([...sel.options].some(o => o.value === NPU_LANG)) { sel.value = NPU_LANG; if (document.activeElement !== cu) cu.value = ''; }
+  else { cu.value = NPU_LANG; }
+}
+$('npuBtn').addEventListener('click', () => npuApply(!NPU_MODE, true));
+$('npuChk').addEventListener('change', e => npuApply(e.target.checked, true));
+$('setOpen').addEventListener('click', () => $('setPanel').classList.add('on'));
+$('setClose').addEventListener('click', () => $('setPanel').classList.remove('on'));
+$('setPanel').addEventListener('click', e => { if (e.target === $('setPanel')) $('setPanel').classList.remove('on'); });
+$('npuLang').addEventListener('change', e => { $('npuLangCustom').value = ''; npuLangSet(e.target.value); });
+$('npuLangCustom').addEventListener('change', e => npuLangSet(e.target.value || $('npuLang').value));
+npuLangSet(NPU_LANG);
+npuApply(NPU_MODE, false);
+
+let NPU_REPORT = '';
+const npuYes = v => v ? 'نعم' : 'لا';
+const npuSec = ms => (ms / 1000).toFixed(1) + ' ث';
+function npuLangStatus(inf, code) {
+  const base = String(code || 'ar').toLowerCase().split('-')[0];
+  const has = l => (inf[l] || []).some(x => { const t = String(x).toLowerCase(); return t === String(code).toLowerCase() || t.split(/[-_]/)[0] === base; });
+  if (!inf.installed && !inf.supported) return inf.langErr != null ? 'مش معروف (المحرك ماردّش: ' + inf.langErr + ')' : 'مش معروف (محتاج أندرويد 13+)';
+  if (has('installed')) return 'نعم — متنزّل على الجهاز';
+  if (has('pending')) return 'بيتنزّل دلوقتي';
+  if (has('supported')) return 'مدعوم بس حزمة اللغة مش متنزّلة (دوس «نزّل حزمة اللغة»)';
+  return 'لا';
+}
+async function npuCopy(text) {
+  try { if (NATIVE && NATIVE.copyText && await NATIVE.copyText(text)) return true; } catch (e) {}
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; } catch (e) { return false; }
+}
+$('npuCopy').addEventListener('click', async () => { toast(NPU_REPORT && await npuCopy(NPU_REPORT) ? 'التقرير اتنسخ' : 'مقدرتش أنسخ — علّم على التقرير وانسخه يدوي'); });
+$('npuDlLang').addEventListener('click', async () => { try { toast(await NATIVE.npu.download(NPU_LANG) ? 'النظام بدأ ينزّل حزمة اللغة — جرّب الاختبار تاني بعد شوية' : 'التنزيل مش مدعوم هنا'); } catch (e) { toast('مقدرتش: ' + e.message); } });
+$('npuTestBtn').addEventListener('click', () => {
+  if (!npuOk()) { $('npuTestBox').style.display = 'block'; $('npuTestStep').textContent = ''; NPU_REPORT = 'اختبار NPU شغال على تطبيق أندرويد بس (المتصفح والكمبيوتر مافيهمش محرك الكلام بتاع أندرويد ولا NNAPI).'; $('npuReport').textContent = NPU_REPORT; return; }
+  if (RUNNING) { toast('فيه شغل شغال دلوقتي — استنى لما يخلص أو وقّفه، وبعدين اعمل الاختبار'); return; }
+  $('npuTestFile').value = ''; $('npuTestFile').click();
+});
+$('npuTestFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) npuTest(f); });
+async function npuTest(file) {
+  const btn = $('npuTestBtn'), stepEl = $('npuTestStep'), rep = $('npuReport');
+  $('npuTestBox').style.display = 'block'; $('npuDlLang').style.display = 'none'; btn.disabled = true; rep.textContent = ''; NPU_REPORT = '';
+  const step = t => { stepEl.textContent = t; };
+  const L = NPU_LANG, SRr = 16000, CLIP = 60, MMS_CLIP = 20;
+  const R = { file: file.name, size: file.size };
+  let raw = null;
+  try {
+    step('1/5 — معلومات المحرك…');
+    try { R.info = await NATIVE.npu.info(L); } catch (e) { R.infoErr = e.message; R.info = {}; }
+    try { R.mic = await NATIVE.npu.mic(); } catch (e) { R.mic = false; }
+    step('2/5 — نقل الملف…');
+    const key = 'npt' + Date.now();
+    const src = await NATIVE.pcm.put(file, key, p => step('2/5 — نقل الملف ' + Math.round(p * 100) + '%'));
+    raw = await NATIVE.pcm.path(key);
+    step('3/5 — تحويل الصوت لـ PCM 16-bit mono (MediaExtractor + MediaCodec)…');
+    const d = await NATIVE.pcm.prepare(src, raw, CORES, p => { if (p >= 0) step('3/5 — تحويل الصوت ' + Math.round(p * 100) + '%'); });
+    R.total = (d && d.n) || 0;
+    const clip = Math.min(R.total, CLIP * SRr); R.clipSec = clip / SRr;
+    if (!clip) throw new Error('الملف مافيهوش صوت يتقري');
+    step('4/5 — محرك الكلام اللي في النظام على أول ' + Math.round(R.clipSec) + ' ث…');
+    const t0 = Date.now();
+    try { R.eng = await NATIVE.npu.file(raw, { start: 0, count: clip, lang: L, timing: true, chunkSec: 30 }); R.engMs = Date.now() - t0; }
+    catch (e) { R.engErr = e.message; R.engCode = e.code || ''; R.engMs = Date.now() - t0; }
+    step('5/5 — الوضع العادي (Whisper على المعالج) و MMS على CPU وعلى NNAPI…');
+    const wl = /^en/i.test(L) ? 'en' : 'ar';
+    try { R.wh = await NATIVE.npu.whisperBench({ raw, start: 0, count: clip, modelId: ($('model') && $('model').value) || '', language: wl, threads: CORES }); } catch (e) { R.wh = { error: e.message }; }
+    try { R.fa = await NATIVE.npu.faBench({ raw, start: 0, count: Math.min(clip, MMS_CLIP * SRr), threads: Math.min(CORES, 4) }); } catch (e) { R.fa = { error: e.message }; }
+  } catch (e) { R.fatal = e.message; }
+  finally { if (raw) NATIVE.pcm.del(raw).catch(() => {}); btn.disabled = false; step(''); }
+  NPU_REPORT = npuReportText(R, L);
+  rep.textContent = NPU_REPORT;
+  const ls = R.info ? npuLangStatus(R.info, L) : '';
+  if (/مش متنزّلة/.test(ls)) $('npuDlLang').style.display = '';
+}
+function npuReportText(R, L) {
+  const I = R.info || {}, E = R.eng, out = [];
+  const add = t => out.push(t);
+  const fmt = x => { x = Math.max(0, Math.round(x || 0)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+  add('تقرير اختبار NPU — AudioStory ' + APP_VERSION);
+  add('الجهاز: ' + (I.device || '—') + ' — أندرويد ' + (I.release || '?') + ' (API ' + (I.sdk || '?') + ')' + (I.soc ? ' — المعالج: ' + I.soc : ''));
+  add('الملف: ' + R.file + ' — المدة: ' + fmt((R.total || 0) / 16000) + (R.clipSec ? ' — الاختبار على أول ' + Math.round(R.clipSec) + ' ث' : ''));
+  if (R.fatal) add('خطأ: ' + R.fatal);
+  add('');
+  add('— محرك الكلام اللي في النظام (createOnDeviceSpeechRecognizer) —');
+  add('• المحرك موجود: ' + npuYes(I.available) + (I.onDeviceApi === false ? ' (محتاج أندرويد 12+)' : ''));
+  add('• اسمه: ' + (I.engineName || I.enginePkg ? (I.engineName || '') + (I.enginePkg ? ' (' + I.enginePkg + ')' : '') : 'مش معروف') );
+  if (I.services && I.services.length) add('  محركات الكلام اللي على الموبايل: ' + I.services.join('، '));
+  const accepted = !!(E && (E.accepted || E.anyWords));
+  add('• قِبل ملف الصوت: ' + (E ? npuYes(accepted) : 'لا') + (R.engErr ? ' — ' + R.engErr : '') + (I.audioSourceApi === false ? ' (إدخال ملف صوت محتاج أندرويد 13+)' : ''));
+  add('• بيدّي وقت لكل كلمة: ' + (E ? npuYes(!!E.wordTiming) + (E.anyWords ? '' : ' (مارجعش كلام خالص)') : 'لا') + (I.wordTimingApi === false ? ' (محتاج أندرويد 14+)' : ''));
+  add('• العربي مدعوم: ' + npuLangStatus(I, 'ar'));
+  if (!/^ar$/i.test(L)) add('• اللغة المختارة (' + L + '): ' + npuLangStatus(I, L));
+  add('• إذن الميكروفون: ' + npuYes(R.mic) + ' (بعض المحركات محتاجاه حتى مع ملف صوت)');
+  if (E) {
+    const nw = (E.words || []).length;
+    add('• الكلمات: ' + nw + ' — جلسات: ' + (E.sessions || 0) + ' — قطع: ' + (E.chunks || 0) + (E.errors && E.errors.length ? ' — أخطاء: ' + E.errors.join('، ') : ''));
+    const txt = (E.words || []).slice(0, 25).map(w => w.w + (E.wordTiming ? '@' + (+w.s).toFixed(2) : '')).join(' ');
+    if (txt) add('  أول الكلام: ' + txt);
+  }
+  if (R.engMs != null) add('• المدة: ' + npuSec(R.engMs));
+  add('');
+  add('— ONNX Runtime (موديل MMS) —');
+  add('• NNAPI موجود في ONNX Runtime: ' + npuYes((I.ortProviders || []).some(p => /NNAPI/i.test(p))) + (I.ortProviders && I.ortProviders.length ? ' (' + I.ortProviders.join('، ') + ')' : ''));
+  const F = R.fa || {};
+  if (F.skipped) add('• ماتجرّبش: ' + F.skipped);
+  else if (F.error) add('• خطأ: ' + F.error);
+  else {
+    const c = F.cpu || {}, n = F.nnapi || {};
+    if (n.ok) add('• NNAPI: ' + (n.ep === 'nnapi' ? 'اشتغل' : 'رجع لـ CPU' + (n.epError ? ' (' + String(n.epError).slice(0, 200) + ')' : '')));
+    else add('• NNAPI: فشل ورجع لـ CPU — ' + (n.error || ''));
+    add('• CPU: ' + (c.ok ? npuSec(c.ms) + ' (تحميل ' + npuSec(c.loadMs) + ')' : 'فشل — ' + (c.error || '')) + ' — NNAPI: ' + (n.ok ? npuSec(n.ms) + ' (تحميل ' + npuSec(n.loadMs) + ')' : '—') + ' — على أول ' + Math.round(Math.min(R.clipSec || 0, 20)) + ' ث');
+  }
+  add('');
+  add('— المقارنة بالوضع العادي —');
+  const W = R.wh || {};
+  if (W.skipped) add('• Whisper (العادي): ماتجرّبش — ' + W.skipped);
+  else if (W.error) add('• Whisper (العادي): خطأ — ' + W.error);
+  else {
+    add('• Whisper (العادي، ' + String(W.modelId || '').replace(/^Xenova\//, '') + '، على المعالج): ' + npuSec(W.ms) + ' (+ تحميل الموديل ' + npuSec(W.loadMs) + ') — ' + (W.words || 0) + ' كلمة');
+    add('  تسريع GPU في whisper.rn: ' + (W.gpu ? 'شغال' : 'مش متاح' + (W.reasonNoGPU ? ' (' + W.reasonNoGPU + ')' : ' على أندرويد في النسخة دي')));
+  }
+  if (E && R.engMs && W.ms) { const k = W.ms / R.engMs; add('• محرك الكلام (NPU): ' + npuSec(R.engMs) + ' ⇐ ' + (k >= 1 ? 'أسرع ' + k.toFixed(1) + ' مرة' : 'أبطأ ' + (1 / k).toFixed(1) + ' مرة') + ' من Whisper'); }
+  const c = (R.fa || {}).cpu, n = (R.fa || {}).nnapi;
+  if (c && n && c.ok && n.ok) { const k = c.ms / n.ms; add('• MMS على NNAPI: ' + (k >= 1 ? 'أسرع ' + k.toFixed(1) + ' مرة' : 'أبطأ ' + (1 / k).toFixed(1) + ' مرة') + ' من CPU'); }
+  add('');
+  const engGood = !!(E && accepted && E.wordTiming);
+  add('الخلاصة: في «وضع NPU» التفريغ هيمشي على ' + (engGood ? 'محرك الكلام اللي في النظام' : 'الطريقة العادية (Whisper) لأن المحرك ' + (!I.available ? 'مش موجود' : !accepted ? 'ماقبلش ملف الصوت' : 'مابيدّيش وقت لكل كلمة'))
+    + '، و MMS (دقيقة / MMS فقط) على ' + (n && n.ok && n.ep === 'nnapi' ? 'NNAPI' : 'المعالج العادي (CPU)') + '.');
+  return out.join('\n');
+}
 const G_MEDIA_RE = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|amr|weba|webm|mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg|ts)$/i;
 const G_VIDEO_RE = /\.(mp4|m4v|mov|mkv|3gp|avi|webm|mpeg|mpg|ts)$/i;
 const G_TEXT_RE = /\.(txt|text|md)$/i;

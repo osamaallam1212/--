@@ -1,6 +1,6 @@
 {
   "name": "audio-story-android",
-  "version": "5.3.7",
+  "version": "5.4.0",
   "private": true,
   "main": "index.js",
   "packageManager": "pnpm@9.12.0",

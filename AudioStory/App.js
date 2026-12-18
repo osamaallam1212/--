@@ -43,11 +43,55 @@ async function ensureModel(modelId, onP) {
   return uri;
 }
 
-async function getCtx(modelId, onP) {
+async function getCtx(modelId, onP, npu) {
   if (contexts[modelId]) return contexts[modelId];
   const uri = await ensureModel(modelId, onP);
-  contexts[modelId] = await initWhisper({ filePath: uri });
+  // 5.4.0 «وضع NPU»: نطلب تسريع GPU صراحةً. whisper.rn على أندرويد بيرجّع gpu=false مع السبب لو مش متاح،
+  // فالموديل بيشتغل على المعالج العادي زي ما هو (من غير ما يقع)
+  contexts[modelId] = npu ? await initWhisper({ filePath: uri, useGpu: true }) : await initWhisper({ filePath: uri });
   return contexts[modelId];
+}
+const ctxAccel = c => ({ gpu: !!(c && c.gpu), reasonNoGPU: String((c && c.reasonNoGPU) || '') });
+
+/* ══ 5.4.0 «وضع NPU»: محرك الكلام اللي في النظام + MMS على NNAPI ══ */
+let npuOn = false;
+let setNpu = () => {};
+async function modelPath(modelId) {
+  const f = MODEL_FILES[modelId]; if (!f) return null;
+  const uri = FS.documentDirectory + 'models/' + f, info = await FS.getInfoAsync(uri);
+  return info.exists && info.size > 1e6 ? uri : null;
+}
+// Whisper العادي على نفس الصوت (للمقارنة في «اختبار NPU») — بس لو الموديل متنزّل قبل كده (مابننزّلش حاجة)
+async function whisperBench(m) {
+  let id = m.modelId && MODEL_FILES[m.modelId] ? m.modelId : null;
+  if (!id || !(await modelPath(id))) { id = null; for (const k of Object.keys(MODEL_FILES)) { if (await modelPath(k)) { id = k; break; } } }
+  if (!id) return { skipped: 'مفيش موديل Whisper متنزّل على الموبايل' };
+  const wav = noScheme(FS.cacheDirectory + 'npu_bench.wav');
+  const sec = await AsNative.pcmToWav(m.raw, m.start, m.count, wav);
+  const tl = Date.now(); const ctx = await getCtx(id); const loadMs = Date.now() - tl;
+  const opts = { maxLen: 1, tokenTimestamps: true, maxThreads: Math.max(1, Math.min(8, m.threads | 0 || 6)) };
+  if (m.language && m.language !== 'auto') opts.language = m.language;
+  const t0 = Date.now(); const job = ctx.transcribe(wav, opts); const r = await job.promise; const ms = Date.now() - t0;
+  try { await FS.deleteAsync('file://' + wav, { idempotent: true }); } catch (e) {}
+  const text = (r.segments || []).map(x => x.text).join('').trim();
+  return { modelId: id, ms, loadMs, sec, words: text ? text.split(/\s+/).length : 0, text: text.slice(0, 300), ...ctxAccel(ctx) };
+}
+// MMS على CPU وعلى NNAPI بنفس الصوت (لو الموديل متنزّل)
+async function faBench(m) {
+  if (!OnnxFa || !OnnxFa.loadEp) return { skipped: 'المحرّك الأصلي مش موجود' };
+  const M = FA_MODELS.mms, uri = M.dir + M.file;
+  if (!(await FS.getInfoAsync(uri)).exists || !(await FS.getInfoAsync(uri + '.ok')).exists) return { skipped: 'موديل MMS مش متنزّل (بيتنزّل أول مرة تستخدم «دقيقة» أو «MMS فقط»)' };
+  const b64 = await AsNative.pcmRead(m.raw, m.start, m.count);
+  const out = {};
+  for (const ep of ['cpu', 'nnapi']) {
+    try {
+      const tl = Date.now(); const io = await OnnxFa.loadEp(noScheme(uri), Math.max(1, m.threads | 0 || 4), ep); const loadMs = Date.now() - tl;
+      const t0 = Date.now(); const r = await withTimeout(OnnxFa.run(b64), 180000, 'وقت أطول من اللازم'); const ms = Date.now() - t0;
+      out[ep] = { ok: true, loadMs, ms, ep: r.ep || io.ep, epError: io.epError || '', T: r.T, K: r.K };
+    } catch (e) { out[ep] = { ok: false, error: String((e && e.message) || e) }; }
+    try { await OnnxFa.unload(); } catch (e) {}
+  }
+  return out;
 }
 
 // وحدة الزمن: whisper.cpp بيرجّع t0/t1 بوحدات 10ms (يعني 1234 = 12.34 ثانية).
@@ -125,13 +169,14 @@ async function faEnsure(onP, model) {
   await FS.writeAsStringAsync(okUri, FA_SHA);
   return { uri, vocab: await FS.readAsStringAsync(vocabUri) };
 }
-async function faLoad(onP, want, model) {
+async function faLoad(onP, want, model, ep) {
   if (!OnnxFa) throw new Error('المحرّك الأصلي مش موجود في النسخة دي');
   const m = await OnnxFa.memInfo();
   const f = await faEnsure(onP, model === 'ar' ? 'ar' : 'mms');
   const threads = Math.max(1, Math.min(m.cores || 8, want | 0 || 6)); // من إعداد «أنوية المعالج» (الوضع الخفيف: 2)
-  const io = await OnnxFa.load(noScheme(f.uri), threads);
-  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs };
+  // 5.4.0: «وضع NPU» ⇒ NNAPI (ولو فشل بيرجع لـ CPU لوحده). العادي ⇒ نفس load القديمة بالظبط
+  const io = ep === 'nnapi' && OnnxFa.loadEp ? await OnnxFa.loadEp(noScheme(f.uri), threads, 'nnapi') : await OnnxFa.load(noScheme(f.uri), threads);
+  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs, ep: io.ep || 'cpu', epError: io.epError || '' };
 }
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 
@@ -231,6 +276,8 @@ async function saveEnd(m) {
 
 export default function App() {
   const ref = useRef(null);
+  const [npu, setNpuState] = useState(false); // 5.4.0: شريط الحالة أبيض في «وضع NPU»
+  setNpu = setNpuState;
   const [gen, setGen] = useState(0); // لو أندرويد قفل صفحة التطبيق غصب: نرجّعها من جديد (المشاريع محفوظة)
   // القناة المباشرة (AsBridge/evalJs): بتشتغل والتطبيق في الخلفية، عكس رسايل الـ WebView العادية
   // اللي أندرويد بيوقفها أول ما التطبيق يطلع من قدامك. الصفحة الحقيقية بتتحمّل بعد ما القناة تتركّب.
@@ -250,9 +297,46 @@ export default function App() {
     const fail = (e) => reply({ id: m.id, error: String((e && e.message) || e) });
     if (m.type === 'ensure') {
       let last = 0;
-      getCtx(m.modelId, p => { const now = Date.now(); if (now - last > 400) { last = now; reply({ type: 'progress', p }); } }).then(() => done(true), fail);
+      getCtx(m.modelId, p => { const now = Date.now(); if (now - last > 400) { last = now; reply({ type: 'progress', p }); } }, !!m.npu).then(c => done(m.npu ? ctxAccel(c) : true), fail);
+    } else if (m.type === 'npuMode') {
+      npuOn = !!m.on; setNpu(npuOn); done(true);
+    } else if (m.type === 'npuInfo') {
+      (async () => { if (!AsNative || !AsNative.npuInfo) throw new Error('محتاج بيلد جديد (5.4.0)'); return await AsNative.npuInfo(m.lang || 'ar'); })().then(done, fail);
+    } else if (m.type === 'npuMic') {
+      (async () => (AsNative && AsNative.npuEnsureMic ? await AsNative.npuEnsureMic() : false))().then(done, fail);
+    } else if (m.type === 'npuDownload') {
+      (async () => (AsNative && AsNative.npuDownload ? await AsNative.npuDownload(m.lang || 'ar') : false))().then(done, fail);
+    } else if (m.type === 'npuRun') {
+      // قطعة من التفريغ على محرك الكلام اللي في النظام (نفس طابور Whisper: حاجة واحدة في المرة)
+      busy = busy.then(async () => {
+        await activateKeepAwakeAsync('npu');
+        try { if (!AsNative || !AsNative.npuRecognizeB64) throw new Error('محتاج بيلد جديد (5.4.0)');
+          done(await AsNative.npuRecognizeB64(m.b64, m.lang || 'ar', m.timing !== false, Math.max(8, Math.min(120, m.chunkSec | 0 || 30)))); }
+        catch (e) { reply({ id: m.id, error: String((e && e.message) || e), code: e && e.code ? String(e.code) : '' }); }
+        finally { deactivateKeepAwake('npu'); }
+      });
+    } else if (m.type === 'npuFile') {
+      busy = busy.then(async () => {
+        await activateKeepAwakeAsync('npu');
+        try { done(await AsNative.npuRecognizeFile(m.path, m.start || 0, m.count == null ? -1 : m.count, m.lang || 'ar', m.timing !== false, Math.max(8, Math.min(120, m.chunkSec | 0 || 30)))); }
+        catch (e) { reply({ id: m.id, error: String((e && e.message) || e), code: e && e.code ? String(e.code) : '' }); }
+        finally { deactivateKeepAwake('npu'); }
+      });
+    } else if (m.type === 'whisperBench') {
+      busy = busy.then(async () => {
+        await activateKeepAwakeAsync('bench');
+        try { done(await whisperBench(m)); } catch (e) { fail(e); } finally { deactivateKeepAwake('bench'); }
+      });
+    } else if (m.type === 'faBench') {
+      busy = busy.then(async () => {
+        await activateKeepAwakeAsync('bench');
+        try { done(await faBench(m)); } catch (e) { fail(e); } finally { deactivateKeepAwake('bench'); }
+      });
+    } else if (m.type === 'copyText') {
+      (async () => { if (!AsNative || !AsNative.copyText) return false; return await AsNative.copyText(String(m.text || '')); })().then(done, fail);
     } else if (m.type === 'abort') {
       try { if (curStop) Promise.resolve(curStop()).catch(() => {}); } catch (e) {}
+      try { if (AsNative && AsNative.npuCancel) AsNative.npuCancel().catch(() => {}); } catch (e) {} // 5.4.0: محرك الكلام كمان
       done(true);
     } else if (m.type === 'run') {
       busy = busy.then(async () => {
@@ -293,7 +377,7 @@ export default function App() {
       busy = busy.then(async () => {
         await activateKeepAwakeAsync('fa');
         let last = 0;
-        try { done(await faLoad(p => { const now = Date.now(); if (now - last > 400) { last = now; reply({ type: 'progress', p }); } }, m.threads, m.model)); }
+        try { done(await faLoad(p => { const now = Date.now(); if (now - last > 400) { last = now; reply({ type: 'progress', p }); } }, m.threads, m.model, m.ep)); }
         catch (e) { deactivateKeepAwake('fa'); fail(e); }
       });
     } else if (m.type === 'faRun') {
@@ -321,8 +405,8 @@ export default function App() {
     return () => { try { sub.remove(); sub2.remove(); } catch (e) {} };
   }, [reply]);
 
-  return React.createElement(View, { style: styles.root },
-    React.createElement(StatusBar, { barStyle: 'light-content', backgroundColor: '#0e1621' }),
+  return React.createElement(View, { style: npu ? [styles.root, styles.npuRoot] : styles.root },
+    React.createElement(StatusBar, { barStyle: npu ? 'dark-content' : 'light-content', backgroundColor: npu ? '#ffffff' : '#0e1621' }),
     React.createElement(WebView, {
       key: 'web' + gen,
       ref,
@@ -352,4 +436,5 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0e1621', paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0 },
   web: { flex: 1, backgroundColor: '#0e1621' },
+  npuRoot: { backgroundColor: '#ffffff' },
 });

@@ -14,7 +14,7 @@ export default `(function(){
     if (m.type === 'progress') { try { progCb && progCb(m.p, m.t); } catch (e) {} return; }
     if (m.type === 'bgStop') { try { window.__onBgStop && window.__onBgStop(); } catch (e) {} return; }
     var p = pend[m.id]; if (!p) return; delete pend[m.id];
-    if (m.error) p.rej(new Error(m.error)); else p.res(m.result);
+    if (m.error) { var er = new Error(m.error); if (m.code) er.code = m.code; p.rej(er); } else p.res(m.result);
   };
   function b64(blob){
     return new Promise(function(res, rej){
@@ -35,14 +35,27 @@ export default `(function(){
     platform: 'android',
     getGpu: function(){ return false; },
     setGpu: function(){},
-    ensureModel: function(modelId, cb){
+    ensureModel: function(modelId, cb, npu){
       progCb = cb;
-      return send('ensure', { modelId: modelId }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
+      return send('ensure', { modelId: modelId, npu: !!npu }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
     },
     transcribe: function(bytes, o){
       return b64(wavBlob(bytes)).then(function(data){ return send('run', { b64: data, modelId: o.modelId, language: o.language, threads: o.threads, hq: !!o.hq }); });
     },
     abort: function(){ return send('abort'); }, // 5.3.5: قطع التفريغ الشغّال فوراً
+    // 5.4.0 «وضع NPU»: محرك الكلام اللي في النظام (على الجهاز) + اختبار NPU
+    npu: {
+      setMode: function(on){ return send('npuMode', { on: !!on }); },
+      info: function(lang){ return send('npuInfo', { lang: lang || 'ar' }); },
+      mic: function(){ return send('npuMic'); },
+      download: function(lang){ return send('npuDownload', { lang: lang || 'ar' }); },
+      // bytes = PCM 16kHz mono int16 ⇒ { words: [{w, s, e, t}], text, wordTiming, accepted, ... }
+      transcribe: function(bytes, o){ o = o || {}; return b64(new Blob([bytes])).then(function(data){ return send('npuRun', { b64: data, lang: o.lang || 'ar', timing: o.timing !== false, chunkSec: o.chunkSec || 30 }); }); },
+      file: function(path, o){ o = o || {}; return send('npuFile', { path: path, start: o.start || 0, count: o.count == null ? -1 : o.count, lang: o.lang || 'ar', timing: o.timing !== false, chunkSec: o.chunkSec || 30 }); },
+      whisperBench: function(o){ return send('whisperBench', o || {}); },
+      faBench: function(o){ return send('faBench', o || {}); }
+    },
+    copyText: function(text){ return send('copyText', { text: String(text || '') }); },
     // الشغل في الخلفية: إشعار ثابت فيه التقدم وزرار إيقاف
     bg: {
       start: function(title, text){ return send('bgStart', { title: title, text: text }); },
@@ -75,9 +88,9 @@ export default `(function(){
     // موديل المحاذاة الكبير (بيشتغل مباشرة على الموبايل)
     fa: {
       info: function(){ return send('faInfo'); },
-      load: function(cb, threads, model){
+      load: function(cb, threads, model, ep){
         progCb = cb;
-        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
+        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms', ep: ep === 'nnapi' ? 'nnapi' : 'cpu' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
       },
       run: function(pcm16){ return b64(new Blob([pcm16])).then(function(data){ return send('faRun', { b64: data }); }); },
       unload: function(){ return send('faUnload'); }

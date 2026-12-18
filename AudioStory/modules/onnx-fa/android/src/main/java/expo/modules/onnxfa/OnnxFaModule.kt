@@ -23,7 +23,52 @@ class OnnxFaModule : Module() {
     @Volatile var session: OrtSession? = null
     var loadedPath: String? = null
     var loadedThreads = 0
+    var loadedEp = "cpu"     // اللي اتطلب
+    var activeEp = "cpu"     // اللي شغال فعلاً
+    var epError = ""
     val lock = Any()
+
+    fun newOpts(threads: Int): OrtSession.SessionOptions {
+      val opts = OrtSession.SessionOptions()
+      opts.setIntraOpNumThreads(threads)
+      opts.setInterOpNumThreads(1)
+      opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+      try { opts.addConfigEntry("session.intra_op.allow_spinning", "0") } catch (e: Exception) { }
+      return opts
+    }
+
+    // بيفتح الموديل على NNAPI لو اتطلب، ولو NNAPI فشل ⇒ CPU (نفس إعدادات load القديمة بالظبط)
+    fun openSession(path: String, threads: Int, ep: String): Map<String, Any> {
+      val abs = File(path.removePrefix("file://")).absolutePath
+      val want = if (ep == "nnapi") "nnapi" else "cpu"
+      val cur = session
+      if (cur != null && loadedPath == abs && loadedThreads == threads && loadedEp == want) {
+        return mapOf("inputs" to cur.inputNames.toList(), "outputs" to cur.outputNames.toList(), "reused" to true, "ep" to activeEp, "epError" to epError)
+      }
+      session?.close()
+      session = null
+      loadedPath = null
+      val env = OrtEnvironment.getEnvironment()
+      var s: OrtSession? = null
+      var used = "cpu"
+      var err = ""
+      if (want == "nnapi") {
+        try {
+          val o = newOpts(threads)
+          o.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
+          s = env.createSession(abs, o)
+          used = "nnapi"
+        } catch (e: Throwable) { err = e.message ?: e.toString(); s = null }
+      }
+      if (s == null) s = env.createSession(abs, newOpts(threads))
+      session = s
+      loadedPath = abs
+      loadedThreads = threads
+      loadedEp = want
+      activeEp = used
+      epError = err
+      return mapOf("inputs" to s!!.inputNames.toList(), "outputs" to s.outputNames.toList(), "reused" to false, "ep" to used, "epError" to err)
+    }
   }
 
   override fun definition() = ModuleDefinition {
@@ -57,11 +102,16 @@ class OnnxFaModule : Module() {
       md.digest().joinToString("") { b -> String.format("%02x", b) }
     }
 
+    // 5.4.0 «وضع NPU»: نفس الموديل بس على NNAPI (معالج الذكاء الاصطناعي) — ولو فشل يرجع لـ CPU لوحده
+    AsyncFunction("loadEp") { path: String, threads: Int, ep: String ->
+      synchronized(lock) { openSession(path, threads, ep) }
+    }
+
     AsyncFunction("load") { path: String, threads: Int ->
       synchronized(lock) {
         val abs = File(path.removePrefix("file://")).absolutePath
         val cur = session
-        if (cur != null && loadedPath == abs && loadedThreads == threads) {
+        if (cur != null && loadedPath == abs && loadedThreads == threads && loadedEp == "cpu") {
           mapOf<String, Any>("inputs" to cur.inputNames.toList(), "outputs" to cur.outputNames.toList(), "reused" to true)
         } else {
           session?.close()
@@ -77,6 +127,7 @@ class OnnxFaModule : Module() {
           session = s
           loadedPath = abs
           loadedThreads = threads
+          loadedEp = "cpu"; activeEp = "cpu"; epError = ""
           mapOf<String, Any>("inputs" to s.inputNames.toList(), "outputs" to s.outputNames.toList(), "reused" to false)
         }
       }
@@ -85,7 +136,7 @@ class OnnxFaModule : Module() {
     // b64 = صوت 16kHz mono بصيغة int16 ⇒ يرجّع مخرجات الموديل [T × K] float32 بصيغة base64
     AsyncFunction("run") { b64: String ->
       synchronized(lock) {
-        val s = session ?: throw IllegalStateException("model not loaded")
+        var s = session ?: throw IllegalStateException("model not loaded")
         val raw = Base64.decode(b64, Base64.DEFAULT)
         val sb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val n = sb.remaining()
@@ -111,13 +162,25 @@ class OnnxFaModule : Module() {
           inputs["attention_mask"] = tMask
         }
         try {
-          s.run(inputs).use { res ->
+          // NNAPI وقع في التشغيل ⇒ نفس الموديل على CPU ونعيد نفس البيت (من غير ما التطبيق يقع)
+          val result = try { s.run(inputs) } catch (e: Throwable) {
+            if (activeEp != "nnapi" || loadedPath == null) throw e
+            val p = loadedPath!!
+            val th = loadedThreads
+            session?.close(); session = null; loadedPath = null
+            openSession(p, th, "cpu")
+            loadedEp = "nnapi"; epError = "NNAPI run: " + (e.message ?: e.toString())
+            s = session!!
+            s.run(inputs)
+          }
+          result.use { res ->
             val out = res.get(0) as OnnxTensor
             val shp = out.info.shape
             val fb = out.floatBuffer
             val bb = ByteBuffer.allocate(fb.remaining() * 4).order(ByteOrder.LITTLE_ENDIAN)
             bb.asFloatBuffer().put(fb)
             mapOf(
+              "ep" to activeEp,
               "b64" to Base64.encodeToString(bb.array(), Base64.NO_WRAP),
               "T" to shp[shp.size - 2].toInt(),
               "K" to shp[shp.size - 1].toInt()
@@ -136,6 +199,7 @@ class OnnxFaModule : Module() {
         session?.close()
         session = null
         loadedPath = null
+        loadedEp = "cpu"; activeEp = "cpu"; epError = ""
       }
       true
     }
