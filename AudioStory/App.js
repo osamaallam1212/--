@@ -468,6 +468,7 @@ export default function App() {
       allowsInlineMediaPlayback: true,
       mixedContentMode: 'always',
       setSupportMultipleWindows: false,
+      overScrollMode: 'never', // 5.4.0: من غير توهج الحافة لما توصل لآخر الصفحة (إحساس تطبيق أصلي)
       mediaCapturePermissionGrantType: 'grant',
       injectedJavaScriptBeforeContentLoaded: BRIDGE_JS,
       onMessage,
