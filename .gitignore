@@ -17,3 +17,5 @@ AudioStory/src/appHtml.js
 AudioStory/build-android-log.txt
 .expo/
 /AudioStory-v*.zip
+AudioStory/modules/onnx-fa/android/.cxx/
+AudioStory/modules/onnx-fa/android/build/
