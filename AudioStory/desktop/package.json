@@ -1,0 +1,28 @@
+{
+  "name": "audio-story-generator",
+  "productName": "Audio Story Generator",
+  "version": "1.0.0",
+  "description": "Audio to Story Generator - native whisper.cpp engine",
+  "main": "main.js",
+  "private": true,
+  "author": "Audio Story",
+  "scripts": {
+    "start": "node scripts/prepare.mjs --no-bin && electron .",
+    "prepare:app": "node scripts/prepare.mjs",
+    "build:win": "node scripts/prepare.mjs && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "44.10.2",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.audiostory.generator",
+    "productName": "Audio Story Generator",
+    "artifactName": "AudioStory-Setup-${version}-x64.${ext}",
+    "directories": { "output": "../artifacts/windows" },
+    "files": ["main.js", "preload.js", "engine.js", "web/**/*", "package.json"],
+    "extraResources": [{ "from": "bin", "to": "bin", "filter": ["**/*"] }],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "signAndEditExecutable": false },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
+  }
+}

@@ -10,3 +10,9 @@ _site
 *.tgz
 .header.json
 .simstate.json
+
+# AudioStory build outputs
+AudioStory/android/
+AudioStory/src/appHtml.js
+AudioStory/build-android-log.txt
+.expo/

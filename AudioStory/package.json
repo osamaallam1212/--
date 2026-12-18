@@ -1,0 +1,25 @@
+{
+  "name": "audio-story-android",
+  "version": "5.3.7",
+  "private": true,
+  "main": "index.js",
+  "packageManager": "pnpm@9.12.0",
+  "scripts": {
+    "html": "node scripts/make-android-html.mjs"
+  },
+  "dependencies": {
+    "expo": "~56.0.0",
+    "react": "19.2.0",
+    "react-native": "0.85.0",
+    "react-native-webview": "*",
+    "expo-file-system": "*",
+    "expo-sharing": "*",
+    "expo-keep-awake": "*",
+    "expo-status-bar": "*",
+    "whisper.rn": "*",
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.0"
+  }
+}

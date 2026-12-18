@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.onnxfa.OnnxFaModule", "expo.modules.onnxfa.AsNativeModule"]
+  }
+}

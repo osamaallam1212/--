@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.onnxfa'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.onnxfa"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // ONNX Runtime الرسمي من مايكروسوفت — 1.27 فيها MatMulNBits 8-bit على معالجات الموبايل (1.22 كانت بتدعم 4-bit بس)
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.27.0'
+}
