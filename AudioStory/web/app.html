@@ -528,7 +528,7 @@ html.npu a{color:#000;text-decoration:underline}
       <div id="gSpkBox" style="display:none"><div class="g-lbl">عدد المتحدثين</div><div class="g-seg" id="gSpk"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button></div></div>
       <div id="gLangBox"><div class="g-lbl">لغة الصوت</div><div class="g-seg" id="gLang"><button type="button" data-v="arabic">العربية</button><button type="button" data-v="english">English</button></div></div>
       <div class="g-lbl">طريقة المحاذاة (للمشاريع اللي ليها نص)</div>
-      <div class="g-seg" id="gFa"><button type="button" data-v="off">عادية</button><button type="button" data-v="on">دقيقة</button><button type="button" data-v="mms">MMS فقط</button></div>
+      <div class="g-seg" id="gFa"><button type="button" data-v="off">عادية</button><button type="button" data-v="on">دقيقة</button><button type="button" data-v="mms">الموديل فقط</button></div>
       <div class="g-sub" style="margin-top:8px">المشروع اللي ليه نص بيتعمل «تفريغ يدوي»، واللي من غير نص «تفريغ ذاتي». تقدر تفتح أي مشروع وتغيّر كل إعداداته، وتطبّقها على الكل من الشريط اللي فوقه.</div>
       <div class="g-grid">
         <button class="g-btn pri wide" id="gCreate" type="button">إنشاء المشاريع</button>
@@ -671,7 +671,7 @@ html.npu a{color:#000;text-decoration:underline}
         <div class="radio-card on" id="faOff">عادية<small>Whisper — أسرع ومن غير تنزيل إضافي</small></div>
         <div class="radio-card" id="faOn">دقيقة<small>Whisper + موديل محاذاة عربي يظبط كل كلمة (تنزيل ~95MB أول مرة بس)</small></div>
       </div>
-      <div class="radio-row" style="grid-template-columns:1fr"><div class="radio-card" id="faMms">MMS فقط (بدون Whisper)<small>موديل MMS لوحده: بيسمع الصوت كله مرة واحدة، يلاقي مكان كل جزء من نصك، ويظبط كل كلمة — Whisper مابيتحمّلش خالص</small></div></div>
+      <div class="radio-row" style="grid-template-columns:1fr"><div class="radio-card" id="faMms">موديل المحاذاة فقط (بدون Whisper)<small>العربي ⇐ الموديل العربي الكبير، الإنجليزي ⇐ MMS: بيسمع الصوت كله مرة واحدة، يلاقي مكان كل جزء من نصك، ويظبط كل كلمة — Whisper مابيتحمّلش خالص</small></div></div>
       <div id="spdBox" class="spd">
         <button type="button" id="spdBtn" class="spd-btn" aria-expanded="false"><span class="spd-k">سرعة الدقيقة</span><b id="spdName">الأضمن</b><i class="spd-chev"></i></button>
         <div class="spd-menu" id="spdMenu" role="listbox">
@@ -680,8 +680,8 @@ html.npu a{color:#000;text-decoration:underline}
         </div>
       </div>
       <div id="moBox" style="display:none">
-        <label style="margin-top:12px">الموديل اللي بيسمع الصوت</label>
-        <div class="radio-row" id="moModelRow" style="grid-template-columns:1fr 1fr 1fr">
+        <div class="hint" style="margin-top:12px">الموديل بيتحدد بلغة الصوت: <b>العربي</b> ⇐ الموديل العربي الكبير (XLSR-53، ~356MB) — <b>الإنجليزي</b> ⇐ MMS (~364MB). بيتنزّلوا مرة واحدة.</div>
+        <div class="radio-row" id="moModelRow" style="grid-template-columns:1fr 1fr 1fr;display:none">
           <div class="radio-card on" data-m="mms" id="moM_mms">MMS<small>زي ما هو بالظبط (~364MB)</small></div>
           <div class="radio-card" data-m="ar" id="moM_ar">العربي<small>XLSR-53 عربي كبير (~356MB على الموبايل)</small></div>
           <div class="radio-card" data-m="both" id="moM_both">الاتنين مع بعض<small>كل موديل لوحده وبعدين بيتقارنوا كلمة كلمة — أدق، والوقت ضعف</small></div>
@@ -5925,6 +5925,11 @@ function romTokens(V, word, first, last) { const out = []; for (const ch of roma
 /* model: 'mms' (الافتراضي — زي ما كان بالظبط) أو 'ar' (الموديل العربي الكبير XLSR-53، نفس حجم MMS ونفس دقة الإطار 0.02ث).
    أي مشكلة في الكبير ⇒ الموديل الخفيف (زي ما كان). */
 const FA_BIG = { mms: { name: 'MMS', size: '~364MB' }, ar: { name: 'العربي الكبير', size: '~356MB' } };
+/* 5.4.0: ترتيب المحاذاة — الإنجليزي ⇐ MMS، والعربي ⇐ الموديل العربي الكبير (XLSR-53) بس.
+   على الموبايل مفيش نزول لموديل أضعف أبداً: لو الموديل القوي ماقدرش يشتغل ⇒ المشروع يقف بالسبب ويتكمّل بـ «كمّل من آخر نقطة». */
+const faModelFor = lang => (lang === 'arabic' ? 'ar' : 'mms');
+const FA_STRICT = () => !!(typeof NATIVE !== 'undefined' && NATIVE && NATIVE.fa && NATIVE.platform === 'android');
+function faStrictErr(msg) { const e = new Error(msg + ' — مااستخدمتش موديل أضعف. كل اللي خلص متحفظ: دوس «كمّل من آخر نقطة»'); e.faStrict = true; return e; }
 async function faBackend(model) {
   const want = model === 'ar' ? 'ar' : 'mms', BG = FA_BIG[want];
   const N = typeof NATIVE !== 'undefined' ? NATIVE : null;
@@ -5933,6 +5938,7 @@ async function faBackend(model) {
       const info = await N.fa.info();
       if (info && info.native) {
         const av = info.mem && info.mem.availMB;
+        if (av != null && av < 900 && FA_STRICT()) throw faStrictErr('الذاكرة الفاضية في الموبايل قليلة دلوقتي (' + Math.round(av) + 'MB) وموديل ' + BG.name + ' محتاج حوالي 900MB. اقفل التطبيقات التانية');
         if (av != null && av < 900) log('⚠️ الذاكرة الفاضية في الموبايل قليلة دلوقتي (' + Math.round(av) + 'MB) — هستخدم الموديل الخفيف بدل الكبير عشان التطبيق مايقفلش', 'info');
         else {
           log(want === 'mms' ? '📥 تجهيز موديل MMS الكبير على الموبايل (أول مرة بيتنزّل ~364MB — يفضّل واي فاي)…' : '📥 تجهيز الموديل ' + BG.name + ' على الموبايل (أول مرة بيتنزّل ' + BG.size + ' — يفضّل واي فاي)…', 'info');
@@ -5955,9 +5961,12 @@ async function faBackend(model) {
       }
     } catch (e) {
       $('chunkInfo').style.display = 'none';
-      log('⚠️ الموديل الكبير ماشتغلش على الموبايل (' + e.message + ') — هكمّل بالموديل الخفيف', 'err');
       try { await N.fa.unload(); } catch (e2) {}
+      if (e && e.faStrict) throw e;
+      if (FA_STRICT()) throw faStrictErr('موديل ' + BG.name + ' ماقدرش يشتغل على الموبايل (' + e.message + ')' + (/تنزيل|download|network|HTTP/i.test(String(e.message)) ? '. أول مرة بيتنزّل: اتأكد إن النت شغال' : ''));
+      log('⚠️ الموديل الكبير ماشتغلش على الموبايل (' + e.message + ') — هكمّل بالموديل الخفيف', 'err');
     }
+    if (FA_STRICT()) throw faStrictErr('المحرّك الأصلي للموديلات مش موجود في النسخة دي من التطبيق');
   }
   if (want === 'ar' && !(N && N.fa)) log('ℹ️ الموديل العربي الكبير بيشتغل على تطبيق الموبايل بس — هنا هيستخدم موديل المحاذاة العربي الخفيف بنفس الطريقة', 'info');
   const fa = await loadFA();
@@ -5970,7 +5979,10 @@ async function faBackend(model) {
 /* تشغيل المحاذاة الدقيقة على كل بيت (والتكرارات كمان) */
 async function refineFA(T, audio, V) {
   const SR = 16000, endAll = audio.length / SR, C = T.filter(t => !t.sep);
-  let be; try { be = await faBackend(); } catch (e) { log('⚠️ المحاذاة الدقيقة ماشتغلتش (' + e.message + ') — هكمّل بتوقيت Whisper العادي. لو أول مرة، اتأكد إن النت شغال.', 'err'); return null; }
+  const faLang = $('lang').value, faModel = faModelFor(faLang);
+  if (faModel === 'mms' && !FA_STRICT()) { log('ℹ️ المحاذاة الدقيقة للإنجليزي (MMS) بتشتغل على تطبيق الموبايل بس — هنا اتستخدم توقيت Whisper', 'info'); return null; }
+  log(faModel === 'ar' ? '🎯 المحاذاة الدقيقة للعربي: الموديل العربي الكبير (XLSR-53)' : '🎯 المحاذاة الدقيقة للإنجليزي: موديل MMS', 'info');
+  let be; try { be = await faBackend(faModel); } catch (e) { if (e && e.faStrict) throw e; log('⚠️ المحاذاة الدقيقة ماشتغلتش (' + e.message + ') — هكمّل بتوقيت Whisper العادي. لو أول مرة، اتأكد إن النت شغال.', 'err'); return null; }
   const isLast = C.map((t, k) => k + 1 >= C.length || C[k + 1].ls);
   const toks = C.map((t, k) => be.tokens(t.w, !!t.ls, isLast[k]));
   // وحدات: كل بيت (ولو طويل جداً يتقسم كل 14 كلمة)، وكل مرة اتكرر فيها البيت
@@ -6013,12 +6025,12 @@ async function refineFA(T, audio, V) {
         await CK.put('T', ckKey, { nt: ntR });
         ok++;
         if (ECO) await nap(350);
-      } catch (e) { if (errs++ === 0) log('⚠️ خطأ في المحاذاة الدقيقة: ' + e.message, 'err'); if (errs >= 5 && !ok) { log('⚠️ أخطاء كتير — هوقف المحاذاة الدقيقة وأكمّل بتوقيت Whisper', 'err'); break; } }
+      } catch (e) { if (errs++ === 0) log('⚠️ خطأ في المحاذاة الدقيقة: ' + e.message, 'err'); if (errs >= 5 && !ok) { if (FA_STRICT()) throw faStrictErr('موديل المحاذاة وقع ' + errs + ' مرات ورا بعض (' + e.message + ')'); log('⚠️ أخطاء كتير — هوقف المحاذاة الدقيقة وأكمّل بتوقيت Whisper', 'err'); break; } }
       if (Date.now() - t0 > 250) { t0 = Date.now(); prog((ji + 1) / jobs.length); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '🎯 محاذاة دقيقة: ' + (ji + 1) + ' / ' + jobs.length; await yieldUI(); }
     }
   } finally { $('chunkInfo').style.display = 'none'; try { await be.done(); } catch (e) {} }
   let lastS = -1; C.forEach(t => { if (t.s <= lastS) t.s = +(lastS + 0.02).toFixed(3); if (t.e < t.s + 0.02) t.e = t.s + 0.02; lastS = t.s; });
-  log('🎯 المحاذاة الدقيقة' + (be.kind === 'mms' ? ' (MMS الكبير)' : '') + ': اتظبط ' + ok + ' من ' + tried + ' بيت/مقطع' + (tried > ok ? ' (الباقي فضل بتوقيت Whisper لأن الموديل ماكانش واثق)' : ''), 'ok');
+  log('🎯 المحاذاة الدقيقة' + (be.kind === 'mms' ? ' (MMS الكبير)' : be.kind === 'ar' ? ' (العربي الكبير)' : '') + ': اتظبط ' + ok + ' من ' + tried + ' بيت/مقطع' + (tried > ok ? ' (الباقي فضل بتوقيت Whisper لأن الموديل ماكانش واثق)' : ''), 'ok');
   return { ok, tried, kind: be.kind };
 }
 
@@ -6708,8 +6720,7 @@ async function makeAlign(words, audio, asrFnRaw, opts) {
     log('🎯 المطابقة: ' + r.ok + ' من ' + r.total + ' كلمة اتسمعت فعلاً (' + Math.round(100 * r.ok / Math.max(1, r.total)) + '%)' + (r.ok > r.before ? ' — منهم ' + (r.ok - r.before) + ' بإعادة السماع' : '') + '، والباقي اتوزّع على أوقات الكلام الحقيقية', 'ok');
     if (r.reps) log('🔁 اتسجّل ' + r.reps + ' تكرار من القارئ — التتبع هيرجع يمشي على البيت/الشطر وقت تكراره', 'ok');
     if (FA_MODE && audio) {
-      if ($('lang').value === 'arabic') await refineFA(T, audio, V);
-      else log('ℹ️ المحاذاة الدقيقة متاحة للعربي بس حالياً — اتستخدم توقيت Whisper', 'info');
+      await refineFA(T, audio, V); // 5.4.0: العربي ⇐ العربي الكبير، الإنجليزي ⇐ MMS
     }
     // بداية كل بيت = أول صوت فيه بالظبط (دقة 2 مللي ثانية)، فالتتبع ينزل للبيت الجديد مع أول حرف
     if (audio) await stage('تثبيت بداية الأبيات...');
@@ -6744,7 +6755,7 @@ $('spdBtn').addEventListener('click', () => spdOpen(!$('spdMenu').classList.cont
 document.querySelectorAll('.spd-opt').forEach(o => o.addEventListener('click', () => { setSpeed(o.dataset.v); setTimeout(() => spdOpen(false), 220); }));
 setSpeed(FA_SPEED);
 // على الموبايل: الموديل الكبير بيشتغل مباشرة على الجهاز
-if (NATIVE && NATIVE.fa && NATIVE.platform === 'android') { const sm = $('faOn').querySelector('small'); if (sm) sm.textContent = 'Whisper + موديل MMS الكبير يشتغل مباشرة على الموبايل (تنزيل ~364MB أول مرة بس، يفضّل واي فاي)'; }
+if (NATIVE && NATIVE.fa && NATIVE.platform === 'android') { const sm = $('faOn').querySelector('small'); if (sm) sm.textContent = 'Whisper + موديل محاذاة قوي يظبط كل كلمة: العربي ⇐ العربي الكبير (XLSR-53)، الإنجليزي ⇐ MMS (تنزيل ~360MB أول مرة بس، يفضّل واي فاي)'; }
 $('faOn').addEventListener('click', () => setFA(true)); $('faOff').addEventListener('click', () => setFA(false)); setFA(FA_MODE);
 function setMode(m) {
   TR_MODE = m;
@@ -7518,14 +7529,14 @@ function moBigSource(F) {
 }
 async function moRun(audio, bigFile) {
   projStage('mms', 0);
-  log('🎯 MMS فقط (بدون Whisper): Whisper مش هيتحمّل ولا هيشتغل خالص — موديل MMS لوحده بيحدد مكان كل جزء من نصك ويظبط كل كلمة', 'info');
+  log('🎯 موديل المحاذاة فقط (بدون Whisper) — ' + (ALIGN && $('lang').value === 'arabic' ? 'الموديل العربي الكبير' : 'موديل MMS') + ': Whisper مش هيتحمّل ولا هيشتغل خالص — الموديل لوحده بيحدد مكان كل جزء من نصك ويظبط كل كلمة', 'info');
   // النص: نفس تقسيم السطور والفواصل في الأوضاع التانية
   const txt = $('manualText').value, toks = []; let blank = false;
   txt.split(/\r?\n/).forEach(l => { const t = l.trim().split(/\s+/).filter(Boolean);
     if (!t.length) { if (toks.length && !blank) { toks.push({ br: 1 }); blank = true; } return; }
     blank = false; t.forEach((w, i) => toks.push({ w, ls: i === 0, nl: i === 0 && toks.length > 0 && !toks[toks.length - 1].br })); toks.push({ eol: 1 }); });
   const T = toks.filter(x => x.w);
-  const MODEL = ALIGN ? MO_MODEL : 'mms', BOTH = MODEL === 'both'; // القصة إنجليزي ⇒ MMS دايماً
+  const MODEL = ALIGN ? faModelFor($('lang').value) : 'mms', BOTH = false; // 5.4.0: العربي ⇐ العربي الكبير بس، الإنجليزي (والقصة) ⇐ MMS
   const mkSrc = () => audio ? (audio.native ? { len: audio.length, get: (a, b) => audio.get(Math.max(0, a), Math.min(audio.length, b)) } : { len: audio.length, get: async (a, b) => audio.subarray(Math.max(0, a), Math.min(audio.length, b)) }) : moBigSource(bigFile);
   let src = mkSrc();
   if (MODEL !== 'mms') log(BOTH ? '🤝 الاتنين مع بعض: MMS الأول وبعده العربي الكبير (كل واحد لوحده بنفس الخطوات)، وبعدين النتيجتين بيتقارنوا كلمة كلمة' : '🎯 الموديل: العربي الكبير (XLSR-53) بدل MMS — نفس الخطوات بالظبط', 'info');
@@ -7534,14 +7545,16 @@ async function moRun(audio, bigFile) {
   let be = null, tB = Date.now();
   if (!BOTH) {
     const NMx = MODEL === 'ar' ? 'العربي الكبير' : 'MMS';
-    try { be = await faBackend(MODEL === 'ar' ? 'ar' : undefined); } catch (e) { log('⚠️ موديل ' + NMx + ' ماتحمّلش (' + (e && e.message || e) + ') — النص هيتوزّع بالطريقة الاحتياطية بدل ما يقف', 'err'); be = null; }
+    try { be = await faBackend(MODEL === 'ar' ? 'ar' : undefined); } catch (e) { if (e && e.faStrict) throw e; log('⚠️ موديل ' + NMx + ' ماتحمّلش (' + (e && e.message || e) + ') — النص هيتوزّع بالطريقة الاحتياطية بدل ما يقف', 'err'); be = null; }
     log('⏱ تحميل موديل ' + NMx + ': ' + ((Date.now() - tB) / 1000).toFixed(1) + ' ث', 'info');
     if (be && be.kind !== 'mms' && MODEL === 'mms') log('ℹ️ موديل MMS الكبير مش متاح هنا — بيستخدم موديل المحاذاة الخفيف بنفس الطريقة (عربي بس)', 'info');
     if (be && be.kind !== 'ar' && MODEL === 'ar') log('ℹ️ الموديل العربي الكبير مش متاح دلوقتي — بيستخدم موديل المحاذاة العربي الخفيف بنفس الطريقة', 'info');
   }
   if (!ALIGN && (!be || be.kind !== 'mms')) { // الموديلات الخفيفة عربي بس
     try { if (be && be.done) await be.done(); } catch (e) {}
-    $('chunkInfo').style.display = 'none'; log('⚠️ موديل MMS الكبير مش متاح دلوقتي — وضع القصة هيكمّل بـ Whisper (أقل دقة)', 'err'); return false;
+    $('chunkInfo').style.display = 'none';
+    if (FA_STRICT()) throw faStrictErr('موديل MMS مش متاح دلوقتي');
+    log('⚠️ موديل MMS الكبير مش متاح دلوقتي — وضع القصة هيكمّل بـ Whisper (أقل دقة)', 'err'); return false;
   }
   projStage('mms', 0); checkStop();
   // نقاط الحفظ: كل نافذة من مخرجات الموديل بتتحفظ أول ما تخلص (ونفس الملف + نفس الموديل ⇒ بتتستخدم تاني حتى لو النص اتغيّر)
@@ -7597,6 +7610,8 @@ async function moRun(audio, bigFile) {
   try { if (MODEL === 'ar') ctx.name = be ? (MO_NAMES[be.kind] || 'العربي') : 'العربي الكبير'; r = await moAlignAll(T, src, be, FA_SPEED === 'fast' ? 'fast' : 'safe', ctx); }
   catch (e) {
     if (e && e.message === '__STOP__') throw e;
+    if (e && e.faStrict) throw e;
+    if (FA_STRICT()) throw faStrictErr('المحاذاة وقفت بخطأ (' + (e && e.message || e) + ')');
     if (!ALIGN) { log('⚠️ MMS وقف (' + (e && e.message || e) + ') — هكمّل بـ Whisper', 'err'); return false; }
     // آخر حماية: أي خطأ مش متوقع ⇒ نفس الخطوات من غير الموديل (توزيع احتياطي كامل) ⇒ ملف كامل برضه
     log('⚠️ خطأ مش متوقع في MMS فقط (' + (e && e.message || e) + ') — هيطلع الملف بالتوزيع الاحتياطي', 'err');
@@ -7718,7 +7733,7 @@ async function npuTest(file) {
     step('5/5 — الوضع العادي (Whisper على المعالج) و MMS على CPU وعلى NNAPI…');
     const wl = /^en/i.test(L) ? 'en' : 'ar';
     try { R.wh = await NATIVE.npu.whisperBench({ raw, start: 0, count: clip, modelId: ($('model') && $('model').value) || '', language: wl, threads: CORES }); } catch (e) { R.wh = { error: e.message }; }
-    try { R.fa = await NATIVE.npu.faBench({ raw, start: 0, count: Math.min(clip, MMS_CLIP * SRr), threads: Math.min(CORES, 4) }); } catch (e) { R.fa = { error: e.message }; }
+    try { R.fa = await NATIVE.npu.faBench({ raw, start: 0, count: Math.min(clip, MMS_CLIP * SRr), threads: Math.min(CORES, 4), model: wl === 'en' ? 'mms' : 'ar' }); } catch (e) { R.fa = { error: e.message }; }
   } catch (e) { R.fatal = e.message; }
   finally { if (raw) NATIVE.pcm.del(raw).catch(() => {}); btn.disabled = false; step(''); }
   NPU_REPORT = npuReportText(R, L);
@@ -7753,7 +7768,8 @@ function npuReportText(R, L) {
   }
   if (R.engMs != null) add('• المدة: ' + npuSec(R.engMs));
   add('');
-  add('— ONNX Runtime (موديل MMS) —');
+  const FAN = (R.fa && R.fa.model === 'ar') ? 'العربي الكبير' : 'MMS';
+  add('— ONNX Runtime (موديل المحاذاة: ' + FAN + ') —');
   add('• NNAPI موجود في ONNX Runtime: ' + npuYes((I.ortProviders || []).some(p => /NNAPI/i.test(p))) + (I.ortProviders && I.ortProviders.length ? ' (' + I.ortProviders.join('، ') + ')' : ''));
   const F = R.fa || {};
   if (F.skipped) add('• ماتجرّبش: ' + F.skipped);
@@ -7775,11 +7791,11 @@ function npuReportText(R, L) {
   }
   if (E && R.engMs && W.ms) { const k = W.ms / R.engMs; add('• محرك الكلام (NPU): ' + npuSec(R.engMs) + ' ⇐ ' + (k >= 1 ? 'أسرع ' + k.toFixed(1) + ' مرة' : 'أبطأ ' + (1 / k).toFixed(1) + ' مرة') + ' من Whisper'); }
   const c = (R.fa || {}).cpu, n = (R.fa || {}).nnapi;
-  if (c && n && c.ok && n.ok) { const k = c.ms / n.ms; add('• MMS على NNAPI: ' + (k >= 1 ? 'أسرع ' + k.toFixed(1) + ' مرة' : 'أبطأ ' + (1 / k).toFixed(1) + ' مرة') + ' من CPU'); }
+  if (c && n && c.ok && n.ok) { const k = c.ms / n.ms; add('• ' + FAN + ' على NNAPI: ' + (k >= 1 ? 'أسرع ' + k.toFixed(1) + ' مرة' : 'أبطأ ' + (1 / k).toFixed(1) + ' مرة') + ' من CPU'); }
   add('');
   const engGood = !!(E && accepted && E.wordTiming);
   add('الخلاصة: في «وضع NPU» التفريغ هيمشي على ' + (engGood ? 'محرك الكلام اللي في النظام' : 'الطريقة العادية (Whisper) لأن المحرك ' + (!I.available ? 'مش موجود' : !accepted ? 'ماقبلش ملف الصوت' : 'مابيدّيش وقت لكل كلمة'))
-    + '، و MMS (دقيقة / MMS فقط) على ' + (n && n.ok && n.ep === 'nnapi' ? 'NNAPI' : 'المعالج العادي (CPU)') + '.');
+    + '، والمحاذاة (' + FAN + ') على ' + (n && n.ok && n.ep === 'nnapi' ? 'NNAPI' : 'المعالج العادي (CPU)') + '.');
   return out.join('\n');
 }
 const G_MEDIA_RE = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|amr|weba|webm|mp4|m4v|mov|mkv|3gp|avi|mpeg|mpg|ts)$/i;

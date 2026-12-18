@@ -79,10 +79,10 @@ async function whisperBench(m) {
 // MMS على CPU وعلى NNAPI بنفس الصوت (لو الموديل متنزّل)
 async function faBench(m) {
   if (!OnnxFa || !OnnxFa.loadEp) return { skipped: 'المحرّك الأصلي مش موجود' };
-  const M = FA_MODELS.mms, uri = M.dir + M.file;
-  if (!(await FS.getInfoAsync(uri)).exists || !(await FS.getInfoAsync(uri + '.ok')).exists) return { skipped: 'موديل MMS مش متنزّل (بيتنزّل أول مرة تستخدم «دقيقة» أو «MMS فقط»)' };
+  const model = m.model === 'ar' ? 'ar' : 'mms', M = FA_MODELS[model], uri = M.dir + M.file; // 5.4.0: العربي ⇐ العربي الكبير، الإنجليزي ⇐ MMS
+  if (!(await FS.getInfoAsync(uri)).exists || !(await FS.getInfoAsync(uri + '.ok')).exists) return { model, skipped: 'موديل ' + (model === 'ar' ? 'العربي الكبير' : 'MMS') + ' مش متنزّل (بيتنزّل أول مرة تستخدم «دقيقة» أو «الموديل فقط»)' };
   const b64 = await AsNative.pcmRead(m.raw, m.start, m.count);
-  const out = {};
+  const out = { model };
   for (const ep of ['cpu', 'nnapi']) {
     try {
       const tl = Date.now(); const io = await OnnxFa.loadEp(noScheme(uri), Math.max(1, m.threads | 0 || 4), ep); const loadMs = Date.now() - tl;
