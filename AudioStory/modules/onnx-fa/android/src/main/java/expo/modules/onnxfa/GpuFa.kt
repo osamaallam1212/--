@@ -31,20 +31,34 @@ object GpuFa {
   private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   // لو آخر مرة التطبيق وقع والـ GPU شغال ⇒ نقفل الـ GPU (ونرجّع السبب)
+  // مرة واحدة ممكن تكون المستخدم قفل التطبيق أو أندرويد قفله في الخلفية — مرتين ورا بعض من غير ولا تشغيل ناجح ⇒ الـ GPU هو السبب
+  @Volatile private var checked = false
   fun crashBlock(ctx: Context): String {
     val p = prefs(ctx)
-    if (p.getBoolean("inflight", false)) {
-      p.edit().putBoolean("inflight", false).putString("blocked", "التطبيق اتقفل فجأة وهو شغال على الـ GPU المرة اللي فاتت (" + p.getString("stage", "") + ")").apply()
+    if (!checked) {
+      checked = true
+      if (p.getBoolean("inflight", false)) {
+        val n = p.getInt("crashes", 0) + 1
+        val e = p.edit().putBoolean("inflight", false).putInt("crashes", n)
+        if (n >= 2) e.putString("blocked", "التطبيق اتقفل فجأة مرتين وهو شغال على الـ GPU (" + p.getString("stage", "") + ")")
+        e.commit()
+      }
     }
     return p.getString("blocked", "") ?: ""
   }
 
-  fun unblock(ctx: Context) { prefs(ctx).edit().remove("blocked").putBoolean("inflight", false).apply() }
+  fun unblock(ctx: Context) { prefs(ctx).edit().remove("blocked").putInt("crashes", 0).putBoolean("inflight", false).apply() }
 
   fun <T> guarded(ctx: Context, stage: String, f: () -> T): T {
     val p = prefs(ctx)
+    crashBlock(ctx)
     p.edit().putBoolean("inflight", true).putString("stage", stage).commit()
-    try { return f() } finally { p.edit().putBoolean("inflight", false).apply() }
+    var ok = false
+    try { val r = f(); ok = true; return r } finally {
+      val e = p.edit().putBoolean("inflight", false)
+      if (ok && stage == "run") e.putInt("crashes", 0)
+      e.apply()
+    }
   }
 
   fun info(ctx: Context): Map<String, Any?> {

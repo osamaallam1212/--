@@ -566,7 +566,7 @@ html.npu a{color:#000;text-decoration:underline}
 <!-- ══ 5.4.0: الإعدادات (وضع NPU + اختبار NPU) ══ -->
 <div id="setPanel" class="modal"><div class="modal-card">
   <div class="set-h"><h3>الإعدادات</h3><button class="set-x" id="setClose" type="button">إغلاق</button></div>
-  <div class="set-sec">المعالج اللي يشغّل الموديلات</div>
+  <div id="procSec"><div class="set-sec">المعالج اللي يشغّل الموديلات</div>
   <div class="radio-row" id="procRow" style="grid-template-columns:1fr 1fr 1fr">
     <div class="radio-card" data-p="cpu">CPU<small>المعالج العادي — الأضمن</small></div>
     <div class="radio-card" data-p="npu">NPU<small>معالج الذكاء الاصطناعي قدر المستطاع</small></div>
@@ -574,7 +574,7 @@ html.npu a{color:#000;text-decoration:underline}
   </div>
   <div id="proc2Box" style="display:none"><div class="set-row"><div><b>اللي مايتعملش على الـ NPU يروح لـ</b><small>أي شغل (محاذاة أو تفريغ) الـ NPU مايقدرش عليه</small></div>
     <select id="proc2"><option value="gpu">GPU (كارت الشاشة)</option><option value="cpu">CPU (المعالج العادي)</option></select></div></div>
-  <div class="set-sub">أي عملية ترجع للمعالج العادي (CPU) بدل اللي اخترته بيطلعلك إشعار بالسبب. التفريغ بـ Whisper على أندرويد بيشتغل على الـ CPU بس (مكتبة whisper.rn مابتدعمش GPU هنا) — فلو اخترت GPU هيطلع إشعار بكده.</div>
+  <div class="set-sub">أي عملية ترجع للمعالج العادي (CPU) بدل اللي اخترته بيطلعلك إشعار بالسبب. التفريغ بـ Whisper على أندرويد بيشتغل على الـ CPU بس (مكتبة whisper.rn مابتدعمش GPU هنا) — فلو اخترت GPU هيطلع إشعار بكده.</div></div>
   <div class="set-sec">وضع NPU (معالج الذكاء الاصطناعي)</div>
   <div class="set-row"><div><b>وضع NPU</b><small>التفريغ والمحاذاة على معالج الذكاء الاصطناعي في الموبايل بدل المعالج العادي. كله على الجهاز من غير نت. لو مش متاح بيرجع للعادي لوحده.</small></div><label class="sw"><input type="checkbox" id="npuChk"><i></i></label></div>
   <div class="set-row"><div><b>لغة محرك الكلام</b><small>الافتراضي العربي (ar). المشاريع الإنجليزي بتستخدم en-US.</small></div>
@@ -7754,6 +7754,8 @@ $('setClose').addEventListener('click', () => $('setPanel').classList.remove('on
 $('setPanel').addEventListener('click', e => { if (e.target === $('setPanel')) $('setPanel').classList.remove('on'); });
 $('npuLang').addEventListener('change', e => { $('npuLangCustom').value = ''; npuLangSet(e.target.value); });
 $('npuLangCustom').addEventListener('change', e => npuLangSet(e.target.value || $('npuLang').value));
+// اختيار المعالج على أندرويد بس (نسخة الكمبيوتر زي ما هي)
+if (!procAndroid()) $('procSec').style.display = 'none';
 document.querySelectorAll('#procRow .radio-card').forEach(c => c.addEventListener('click', () => procSet(c.dataset.p, true)));
 $('proc2').addEventListener('change', e => { proc2Set(e.target.value); toast('اللي مايتعملش على الـ NPU ⇐ ' + PROC_NAME[PROC2]); });
 npuLangSet(NPU_LANG);
