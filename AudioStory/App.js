@@ -83,15 +83,36 @@ async function faBench(m) {
   if (!(await FS.getInfoAsync(uri)).exists || !(await FS.getInfoAsync(uri + '.ok')).exists) return { model, skipped: 'موديل ' + (model === 'ar' ? 'العربي الكبير' : 'MMS') + ' مش متنزّل (بيتنزّل أول مرة تستخدم «دقيقة» أو «الموديل فقط»)' };
   const b64 = await AsNative.pcmRead(m.raw, m.start, m.count);
   const out = { model };
-  for (const ep of ['cpu', 'nnapi']) {
+  const path = noScheme(uri), threads = Math.max(1, m.threads | 0 || 4);
+  if (m.unblockGpu && OnnxFa.gpuUnblock) { try { await OnnxFa.gpuUnblock(); } catch (e) {} }
+  if (OnnxFa.gpuInfo) { try { out.gpuInfo = await OnnxFa.gpuInfo(); } catch (e) { out.gpuInfo = { error: String((e && e.message) || e) }; } }
+  for (const ep of ['cpu', 'nnapi', 'gpu']) {
     try {
-      const tl = Date.now(); const io = await OnnxFa.loadEp(noScheme(uri), Math.max(1, m.threads | 0 || 4), ep); const loadMs = Date.now() - tl;
+      const tl = Date.now();
+      const io = ep === 'cpu' ? await OnnxFa.loadEp(path, threads, 'cpu') : ep === 'nnapi' ? await OnnxFa.loadEp(path, threads, 'nnapi-strict') : await faGpu(path, model, threads);
+      const loadMs = Date.now() - tl;
+      if (ep !== 'cpu' && io.ep !== ep) { out[ep] = { ok: false, error: io.epError || 'رجع للـ CPU', loadMs }; try { await OnnxFa.unload(); } catch (e) {} continue; }
       const t0 = Date.now(); const r = await withTimeout(OnnxFa.run(b64), 180000, 'وقت أطول من اللازم'); const ms = Date.now() - t0;
-      out[ep] = { ok: true, loadMs, ms, ep: r.ep || io.ep, epError: io.epError || '', T: r.T, K: r.K };
+      const t1 = Date.now(); await withTimeout(OnnxFa.run(b64), 180000, 'وقت أطول من اللازم'); const ms2 = Date.now() - t1; // التانية: من غير تجهيز أول مرة
+      out[ep] = { ok: r.ep === ep, loadMs, ms, ms2, ep: r.ep || io.ep, epError: r.epError || io.epError || '', T: r.T, K: r.K, gpuName: io.gpuName || '', made: !!io.gpuMade };
+      if (r.ep !== ep) out[ep].error = r.epError || 'رجع للـ CPU وهو شغال';
+      if (ep === 'cpu') out.ref = r.b64;
+      else if (out.ref && r.b64) out[ep].agree = logitAgree(out.ref, r.b64, r.K);
     } catch (e) { out[ep] = { ok: false, error: String((e && e.message) || e) }; }
     try { await OnnxFa.unload(); } catch (e) {}
   }
+  delete out.ref;
+  out.nnapi = out.nnapi || {}; // توافق مع التقرير
   return out;
+}
+// نسبة الإطارات اللي أعلى رمز فيها واحد بين CPU والمعالج التاني (مقياس سريع إن النتيجة نفسها)
+function logitAgree(a64, b64v, K) {
+  try {
+    const fa = new Float32Array(b64ToBytes(a64).buffer), fb = new Float32Array(b64ToBytes(b64v).buffer);
+    const T = Math.min(fa.length, fb.length) / K | 0; let same = 0;
+    for (let t = 0; t < T; t++) { let ia = 0, ib = 0; for (let k = 1; k < K; k++) { if (fa[t * K + k] > fa[t * K + ia]) ia = k; if (fb[t * K + k] > fb[t * K + ib]) ib = k; } if (ia === ib) same++; }
+    return T ? same / T : null;
+  } catch (e) { return null; }
 }
 
 // وحدة الزمن: whisper.cpp بيرجّع t0/t1 بوحدات 10ms (يعني 1234 = 12.34 ثانية).
@@ -172,11 +193,36 @@ async function faEnsure(onP, model) {
 async function faLoad(onP, want, model, ep) {
   if (!OnnxFa) throw new Error('المحرّك الأصلي مش موجود في النسخة دي');
   const m = await OnnxFa.memInfo();
-  const f = await faEnsure(onP, model === 'ar' ? 'ar' : 'mms');
+  const M = model === 'ar' ? 'ar' : 'mms';
+  const f = await faEnsure(onP, M);
   const threads = Math.max(1, Math.min(m.cores || 8, want | 0 || 6)); // من إعداد «أنوية المعالج» (الوضع الخفيف: 2)
-  // 5.4.0: «وضع NPU» ⇒ NNAPI (ولو فشل بيرجع لـ CPU لوحده). العادي ⇒ نفس load القديمة بالظبط
-  const io = ep === 'nnapi' && OnnxFa.loadEp ? await OnnxFa.loadEp(noScheme(f.uri), threads, 'nnapi') : await OnnxFa.load(noScheme(f.uri), threads);
-  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs, ep: io.ep || 'cpu', epError: io.epError || '' };
+  const io = await faOpen(noScheme(f.uri), M, threads, ep);
+  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs, ep: io.ep || 'cpu', epError: io.epError || '', npuError: io.npuError || '', gpuName: io.gpuName || '', gpuMade: !!io.gpuMade };
+}
+/* 5.4.0: المعالج اللي يشغّل موديل المحاذاة
+   'cpu' ⇒ نفس load القديمة بالظبط
+   'gpu' ⇒ نسخة الـ GPU (ncnn + Vulkan) — بتتعمل مرة واحدة من نفس ملف ONNX جوه الموبايل؛ لو فشل ⇒ CPU والسبب في epError
+   'nnapi>gpu' / 'nnapi>cpu' ⇒ الموديل كله على الـ NPU (NNAPI)؛ لو مايقدرش ⇒ الاختيار التاني (GPU أو CPU) والسبب في npuError */
+async function faGpu(path, M, threads) {
+  if (!OnnxFa.loadGpu || !OnnxFa.gpuPrepare) { const io = await OnnxFa.load(path, threads); return { ...io, ep: 'cpu', epError: 'محتاج بيلد جديد فيه الـ GPU' }; }
+  let prep;
+  try { prep = await OnnxFa.gpuPrepare(path, M); }
+  catch (e) { const io = await OnnxFa.load(path, threads); return { ...io, ep: 'cpu', epError: 'GPU: ' + String((e && e.message) || e) }; }
+  const io = await OnnxFa.loadGpu(prep.param, prep.bin, path, threads);
+  return { ...io, gpuMade: !!prep.made };
+}
+async function faOpen(path, M, threads, ep) {
+  if (ep === 'gpu') return await faGpu(path, M, threads);
+  if (/^nnapi/.test(ep) && OnnxFa.loadEp) {
+    let io;
+    try { io = await OnnxFa.loadEp(path, threads, 'nnapi-strict'); } catch (e) { io = { ep: 'cpu', epError: String((e && e.message) || e) }; }
+    if (io.ep === 'nnapi') return io;
+    const npuError = io.epError || 'الـ NPU مابيدعمش الموديل ده بالكامل';
+    if (ep === 'nnapi>gpu') return { ...(await faGpu(path, M, threads)), npuError };
+    if (!io.inputs) io = await OnnxFa.load(path, threads);
+    return { ...io, ep: 'cpu', npuError };
+  }
+  return await OnnxFa.load(path, threads);
 }
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 
@@ -332,6 +378,8 @@ export default function App() {
         await activateKeepAwakeAsync('bench');
         try { done(await faBench(m)); } catch (e) { fail(e); } finally { deactivateKeepAwake('bench'); }
       });
+    } else if (m.type === 'notify') {
+      (async () => (AsNative && AsNative.notifyAlert ? await AsNative.notifyAlert(String(m.title || ''), String(m.text || '')) : false))().then(done, fail);
     } else if (m.type === 'copyText') {
       (async () => { if (!AsNative || !AsNative.copyText) return false; return await AsNative.copyText(String(m.text || '')); })().then(done, fail);
     } else if (m.type === 'abort') {

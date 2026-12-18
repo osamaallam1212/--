@@ -28,6 +28,7 @@ class OnnxFaModule : Module() {
     var activeEp = "cpu"     // اللي شغال فعلاً
     var epError = ""
     var onnxPath: String? = null   // 5.4.0: نسخة ONNX للرجوع للـ CPU لو الـ GPU وقع
+    var loadedStrict = false
     val lock = Any()
 
     // تطبيع الصوت (متوسط صفر وتباين واحد) — نفس اللي بيتعمل للـ CPU بالظبط
@@ -65,9 +66,11 @@ class OnnxFaModule : Module() {
     // بيفتح الموديل على NNAPI لو اتطلب، ولو NNAPI فشل ⇒ CPU (نفس إعدادات load القديمة بالظبط)
     fun openSession(path: String, threads: Int, ep: String): Map<String, Any> {
       val abs = File(path.removePrefix("file://")).absolutePath
-      val want = if (ep == "nnapi") "nnapi" else "cpu"
+      // "nnapi-strict": الموديل كله لازم يشتغل على الـ NPU (من غير ما أجزاء منه ترجع للـ CPU في السر) — لو مش ممكن ⇒ فشل واضح
+      val strict = ep == "nnapi-strict"
+      val want = if (ep == "nnapi" || strict) "nnapi" else "cpu"
       val cur = session
-      if (cur != null && loadedPath == abs && loadedThreads == threads && loadedEp == want) {
+      if (cur != null && loadedPath == abs && loadedThreads == threads && loadedEp == want && loadedStrict == strict && activeEp == want) {
         return mapOf("inputs" to cur.inputNames.toList(), "outputs" to cur.outputNames.toList(), "reused" to true, "ep" to activeEp, "epError" to epError)
       }
       session?.close()
@@ -81,7 +84,10 @@ class OnnxFaModule : Module() {
       if (want == "nnapi") {
         try {
           val o = newOpts(threads)
-          o.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
+          if (strict) {
+            o.addConfigEntry("session.disable_cpu_ep_fallback", "1")
+            o.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16, ai.onnxruntime.providers.NNAPIFlags.CPU_DISABLED))
+          } else o.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
           s = env.createSession(abs, o)
           used = "nnapi"
         } catch (e: Throwable) { err = e.message ?: e.toString(); s = null }
@@ -91,6 +97,7 @@ class OnnxFaModule : Module() {
       loadedPath = abs
       loadedThreads = threads
       loadedEp = want
+      loadedStrict = strict
       activeEp = used
       epError = err
       return mapOf("inputs" to s!!.inputNames.toList(), "outputs" to s.outputNames.toList(), "reused" to false, "ep" to used, "epError" to err)

@@ -56,6 +56,7 @@ export default `(function(){
       faBench: function(o){ return send('faBench', o || {}); }
     },
     copyText: function(text){ return send('copyText', { text: String(text || '') }); },
+    notify: function(title, text){ return send('notify', { title: String(title || ''), text: String(text || '') }); },
     // الشغل في الخلفية: إشعار ثابت فيه التقدم وزرار إيقاف
     bg: {
       start: function(title, text){ return send('bgStart', { title: title, text: text }); },
@@ -90,7 +91,7 @@ export default `(function(){
       info: function(){ return send('faInfo'); },
       load: function(cb, threads, model, ep){
         progCb = cb;
-        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms', ep: ep === 'nnapi' ? 'nnapi' : 'cpu' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
+        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms', ep: ['nnapi', 'gpu', 'nnapi>gpu', 'nnapi>cpu'].indexOf(ep) >= 0 ? ep : 'cpu' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
       },
       run: function(pcm16){ return b64(new Blob([pcm16])).then(function(data){ return send('faRun', { b64: data }); }); },
       unload: function(){ return send('faUnload'); }
