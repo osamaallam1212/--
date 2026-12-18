@@ -16,3 +16,4 @@ AudioStory/android/
 AudioStory/src/appHtml.js
 AudioStory/build-android-log.txt
 .expo/
+/AudioStory-v*.zip
