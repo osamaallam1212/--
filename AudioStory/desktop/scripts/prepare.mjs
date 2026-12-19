@@ -1,5 +1,6 @@
 // يجهّز مجلد desktop قبل التشغيل/البناء:
-//  1) ينسخ واجهة الويب المشتركة إلى desktop/web
+//  1) ينسخ واجهة الويندوز المجمّدة (desktop/app-windows.html) إلى desktop/web
+//     (واجهة الأندرويد web/app.html بقت مستقلة — أي تعديل فيها ما يوصلش للويندوز)
 //  2) ينزّل محرّك whisper.cpp الجاهز (whisper-cli.exe) داخل desktop/bin ليدخل في الـ installer
 // لو التنزيل فشل: البناء يكمل، والبرنامج ينزّل المحرّك أول تشغيل.
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ const desk = path.resolve(here, '..');
 const noBin = process.argv.includes('--no-bin');
 
 // 1) الواجهة
-const src = path.resolve(desk, '..', 'web', 'app.html');
+const src = path.resolve(desk, 'app-windows.html');
 fs.mkdirSync(path.join(desk, 'web'), { recursive: true });
 fs.copyFileSync(src, path.join(desk, 'web', 'app.html'));
 console.log('[prepare] web/app.html copied');
