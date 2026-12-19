@@ -163,24 +163,33 @@ class OnnxFaModule : Module() {
     }
 
     // 5.4.0: الموديل على الـ GPU (ncnn + Vulkan). لو فشل لأي سبب ⇒ نفس الموديل (ONNX) على CPU، والسبب بيرجع في epError
-    AsyncFunction("loadGpu") { param: String, bin: String, onnx: String, threads: Int ->
+    AsyncFunction("loadGpu") { param: String, bin: String, onnx: String, threads: Int, fp16: Boolean ->
       synchronized(lock) {
         val c = appContext.reactContext ?: throw IllegalStateException("no context")
         val abs = File(onnx.removePrefix("file://")).absolutePath
-        if (GpuFa.handle != 0L && activeEp == "gpu" && onnxPath == abs) {
-          mapOf<String, Any?>("reused" to true, "ep" to "gpu", "epError" to "")
+        if (GpuFa.handle != 0L && activeEp == "gpu" && onnxPath == abs && (GpuFa.loadedFp16 == fp16 || (fp16 && GpuFa.fp16Bad))) {
+          mapOf<String, Any?>("reused" to true, "ep" to "gpu", "epError" to "", "precision" to (if (fp16) "fp16" else "fp32"))
         } else {
           session?.close(); session = null; loadedPath = null
           var err = ""
           var extra: Map<String, Any?> = emptyMap()
+          // تجربة سريعة (ثانيتين صوت) عشان نتأكد إن الـ GPU بيطلّع أرقام سليمة قبل ما نعتمد عليه
+          val probe = FloatArray(32000) { i -> (Math.sin(i * 0.05) * 0.5 + Math.sin(i * 0.013) * 0.3).toFloat() }
+          var f16err = ""
           try {
-            extra = GpuFa.load(c, param.removePrefix("file://"), bin.removePrefix("file://"), threads)
-            // تجربة سريعة (ثانيتين صوت) عشان نتأكد إن الـ GPU بيطلّع أرقام سليمة قبل ما نعتمد عليه
-            val probe = FloatArray(32000) { i -> (Math.sin(i * 0.05) * 0.5 + Math.sin(i * 0.013) * 0.3).toFloat() }
+            extra = GpuFa.load(c, param.removePrefix("file://"), bin.removePrefix("file://"), threads, fp16)
             GpuFa.run(c, probe)
           } catch (e: Throwable) {
             err = e.message ?: e.toString()
             GpuFa.free()
+          }
+          // دقة 16 فشلت ⇒ نفس الـ GPU بدقة 32 (مش CPU)
+          if (err.isNotEmpty() && fp16 && GpuFa.crashBlock(c).isEmpty()) {
+            f16err = err; err = ""; GpuFa.fp16Bad = true
+            try {
+              extra = GpuFa.load(c, param.removePrefix("file://"), bin.removePrefix("file://"), threads, false) + mapOf("fp16Error" to f16err)
+              GpuFa.run(c, probe)
+            } catch (e: Throwable) { err = e.message ?: e.toString(); GpuFa.free() }
           }
           onnxPath = abs
           if (err.isEmpty()) {
@@ -235,6 +244,18 @@ class OnnxFaModule : Module() {
             val (T, K, data) = GpuFa.run(c, x)
             return@AsyncFunction outMap(T, K, data)
           } catch (e: Throwable) {
+            // دقة 16 طلّعت أرقام بايظة في النص ⇒ نفس الكارت بدقة 32 ونعيد نفس الحتة
+            if (GpuFa.loadedFp16 && c != null && GpuFa.crashBlock(c).isEmpty()) {
+              val pp = GpuFa.loadedParam; val bb = GpuFa.loadedBin
+              GpuFa.free(); GpuFa.fp16Bad = true
+              if (pp != null && bb != null) {
+                try {
+                  GpuFa.load(c, pp, bb, if (loadedThreads > 0) loadedThreads else 4, false)
+                  val (T, K, data) = GpuFa.run(c, x)
+                  return@AsyncFunction outMap(T, K, data) + mapOf("fp16Error" to (e.message ?: e.toString()))
+                } catch (e2: Throwable) { }
+              }
+            }
             GpuFa.free()
             val p = onnxPath ?: throw e
             openSession(p, if (loadedThreads > 0) loadedThreads else 4, "cpu")

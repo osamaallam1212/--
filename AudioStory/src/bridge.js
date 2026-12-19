@@ -91,7 +91,7 @@ export default `(function(){
       info: function(){ return send('faInfo'); },
       load: function(cb, threads, model, ep){
         progCb = cb;
-        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms', ep: ['nnapi', 'gpu', 'nnapi>gpu', 'nnapi>cpu'].indexOf(ep) >= 0 ? ep : 'cpu' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
+        return send('faLoad', { threads: threads, model: model === 'ar' ? 'ar' : 'mms', ep: ['gpu', 'gpu16'].indexOf(ep) >= 0 ? ep : 'cpu' }).then(function(r){ progCb = null; return r; }, function(e){ progCb = null; throw e; });
       },
       run: function(pcm16){ return b64(new Blob([pcm16])).then(function(data){ return send('faRun', { b64: data }); }); },
       unload: function(){ return send('faUnload'); }

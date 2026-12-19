@@ -197,22 +197,22 @@ async function faLoad(onP, want, model, ep) {
   const f = await faEnsure(onP, M);
   const threads = Math.max(1, Math.min(m.cores || 8, want | 0 || 6)); // من إعداد «أنوية المعالج» (الوضع الخفيف: 2)
   const io = await faOpen(noScheme(f.uri), M, threads, ep);
-  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs, ep: io.ep || 'cpu', epError: io.epError || '', npuError: io.npuError || '', gpuName: io.gpuName || '', gpuMade: !!io.gpuMade };
+  return { vocab: f.vocab, threads, inputs: io.inputs, outputs: io.outputs, ep: io.ep || 'cpu', epError: io.epError || '', npuError: io.npuError || '', gpuName: io.gpuName || '', gpuMade: !!io.gpuMade, precision: io.precision || '' };
 }
 /* 5.4.0: المعالج اللي يشغّل موديل المحاذاة
    'cpu' ⇒ نفس load القديمة بالظبط
    'gpu' ⇒ نسخة الـ GPU (ncnn + Vulkan) — بتتعمل مرة واحدة من نفس ملف ONNX جوه الموبايل؛ لو فشل ⇒ CPU والسبب في epError
    'nnapi>gpu' / 'nnapi>cpu' ⇒ الموديل كله على الـ NPU (NNAPI)؛ لو مايقدرش ⇒ الاختيار التاني (GPU أو CPU) والسبب في npuError */
-async function faGpu(path, M, threads) {
+async function faGpu(path, M, threads, fp16) {
   if (!OnnxFa.loadGpu || !OnnxFa.gpuPrepare) { const io = await OnnxFa.load(path, threads); return { ...io, ep: 'cpu', epError: 'محتاج بيلد جديد فيه الـ GPU' }; }
   let prep;
   try { prep = await OnnxFa.gpuPrepare(path, M); }
   catch (e) { const io = await OnnxFa.load(path, threads); return { ...io, ep: 'cpu', epError: 'GPU: ' + String((e && e.message) || e) }; }
-  const io = await OnnxFa.loadGpu(prep.param, prep.bin, path, threads);
+  const io = await OnnxFa.loadGpu(prep.param, prep.bin, path, threads, !!fp16);
   return { ...io, gpuMade: !!prep.made };
 }
 async function faOpen(path, M, threads, ep) {
-  if (ep === 'gpu') return await faGpu(path, M, threads);
+  if (ep === 'gpu' || ep === 'gpu16') return await faGpu(path, M, threads, ep === 'gpu16'); // 5.5.0: دقة 32 أو 16
   if (/^nnapi/.test(ep) && OnnxFa.loadEp) {
     let io;
     try { io = await OnnxFa.loadEp(path, threads, 'nnapi-strict'); } catch (e) { io = { ep: 'cpu', epError: String((e && e.message) || e) }; }

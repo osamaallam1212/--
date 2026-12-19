@@ -20,6 +20,9 @@ object GpuFa {
   @Volatile var handle = 0L
   var loadedParam: String? = null
   var loadedGpu = false
+  var loadedFp16 = false
+  var loadedBin: String? = null
+  @Volatile var fp16Bad = false // دقة 16 طلّعت أرقام بايظة مرة ⇒ نفضل على 32 لحد ما التطبيق يتقفل
 
   fun lib(): Boolean {
     libOk?.let { return it }
@@ -84,22 +87,25 @@ object GpuFa {
     if (h != 0L) try { nFree(h) } catch (e: Throwable) { }
   }
 
-  fun load(ctx: Context, param: String, bin: String, threads: Int): Map<String, Any?> {
+  // fp16=false ⇒ دقة 32 (مطابق للموديل الأصلي)؛ fp16=true ⇒ دقة 16 (أسرع وأبرد، فرق صغير جداً في الأرقام)
+  fun load(ctx: Context, param: String, bin: String, threads: Int, fp16: Boolean = false): Map<String, Any?> {
     if (!lib()) throw IllegalStateException("مكتبة الـ GPU مش موجودة ($libErr)")
     val blocked = crashBlock(ctx)
     if (blocked.isNotEmpty()) throw IllegalStateException(blocked)
     val p = File(param).absolutePath
-    if (handle != 0L && loadedParam == p && loadedGpu) return mapOf("reused" to true, "ep" to "gpu")
+    if (handle != 0L && loadedParam == p && loadedGpu && loadedFp16 == (fp16 && !fp16Bad)) return mapOf("reused" to true, "ep" to "gpu", "precision" to (if (fp16) "fp16" else "fp32"))
     free()
     if (!File(p).exists() || !File(bin).exists()) throw IllegalStateException("ملفات موديل الـ GPU مش موجودة")
     val inf = JSONObject(guarded(ctx, "info") { nInfo() })
     if (inf.optInt("count", 0) <= 0) throw IllegalStateException("مفيش GPU بيدعم Vulkan في الموبايل ده")
     if (inf.optInt("type", -1) == 3) throw IllegalStateException("الـ Vulkan هنا بيشتغل على المعالج نفسه (مش GPU حقيقي)")
     // fp32 كامل: نتيجة الـ GPU مطابقة للموديل الأصلي (اتجربت: نفس توقيت كل كلمة بالظبط)
+    // fp16: لو الكارت مابيدعمهوش ncnn بيشتغل fp32 لوحده ⇒ بنرجّع الدقة اللي اشتغلت فعلاً
+    val f16 = fp16 && !fp16Bad && inf.optBoolean("fp16storage", false)
     val t0 = System.currentTimeMillis()
-    val h = guarded(ctx, "load") { nLoad(p, File(bin).absolutePath, true, threads, false) }
-    handle = h; loadedParam = p; loadedGpu = true
-    return mapOf("reused" to false, "ep" to "gpu", "gpuName" to inf.optString("name"), "precision" to "fp32", "loadMs" to (System.currentTimeMillis() - t0).toDouble())
+    val h = guarded(ctx, "load") { nLoad(p, File(bin).absolutePath, true, threads, f16) }
+    handle = h; loadedParam = p; loadedGpu = true; loadedFp16 = f16; loadedBin = File(bin).absolutePath
+    return mapOf("reused" to false, "ep" to "gpu", "gpuName" to inf.optString("name"), "precision" to (if (f16) "fp16" else "fp32"), "fp16Asked" to fp16, "loadMs" to (System.currentTimeMillis() - t0).toDouble())
   }
 
   // x = صوت مطبّع ⇒ Pair(T,K) + logits
@@ -109,6 +115,7 @@ object GpuFa {
     val r = guarded(ctx, "run") { nRun(h, x) }
     val T = r[0].toInt(); val K = r[1].toInt()
     if (T <= 0 || K <= 0 || r.size != 2 + T * K) throw IllegalStateException("مخرجات الـ GPU شكلها غلط")
+    if (loadedFp16) { var i = 2; while (i < r.size) { val v = r[i]; if (v.isNaN() || v.isInfinite()) throw IllegalStateException("دقة 16 طلّعت أرقام بايظة على الكارت ده"); i += 7 } }
     return Triple(T, K, r.copyOfRange(2, r.size))
   }
 }
