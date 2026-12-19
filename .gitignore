@@ -19,3 +19,5 @@ AudioStory/build-android-log.txt
 /AudioStory-v*.zip
 AudioStory/modules/onnx-fa/android/.cxx/
 AudioStory/modules/onnx-fa/android/build/
+/PoemConverter-v*.zip
+/out-apk/
