@@ -2,7 +2,7 @@
   "expo": {
     "name": "Audio Story Generator",
     "slug": "audio-story-generator",
-    "version": "5.4.1",
+    "version": "5.4.2",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "android": {

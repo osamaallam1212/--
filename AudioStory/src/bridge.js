@@ -113,6 +113,8 @@ export default `(function(){
   window.sajelNative.saveBeside = function(blob, name, dirUri){ return saveData(blob, name, '', dirUri); };
   window.sajelNative.files = {
     pickFolder: function(){ return send('pickFolder'); },
+    pickDir: function(){ return send('pickDir'); },
+    dirHas: function(dir, name){ return send('dirHas', { dir: dir, name: name }); },
     read: function(uri, pos, len){ return send('readUri', { uri: uri, pos: pos, len: len }).then(function(b){ if (!b) return new Uint8Array(0); var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }); }
   };
   var orig = HTMLAnchorElement.prototype.click;

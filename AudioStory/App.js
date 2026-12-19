@@ -86,23 +86,26 @@ async function faBench(m) {
   const path = noScheme(uri), threads = Math.max(1, m.threads | 0 || 4);
   if (m.unblockGpu && OnnxFa.gpuUnblock) { try { await OnnxFa.gpuUnblock(); } catch (e) {} }
   if (OnnxFa.gpuInfo) { try { out.gpuInfo = await OnnxFa.gpuInfo(); } catch (e) { out.gpuInfo = { error: String((e && e.message) || e) }; } }
-  for (const ep of ['cpu', 'nnapi', 'gpu']) {
+  // 5.4.2: المعالج المركزي، ثم كرت الشاشة بدقة 32، ثم بدقة 16
+  for (const ep of ['cpu', 'gpu', 'gpu16']) {
     try {
       const tl = Date.now();
-      const io = ep === 'cpu' ? await OnnxFa.loadEp(path, threads, 'cpu') : ep === 'nnapi' ? await OnnxFa.loadEp(path, threads, 'nnapi-strict') : await faGpu(path, model, threads);
+      const io = ep === 'cpu' ? await OnnxFa.loadEp(path, threads, 'cpu') : await faGpu(path, model, threads, ep === 'gpu16');
       const loadMs = Date.now() - tl;
-      if (ep !== 'cpu' && io.ep !== ep) { out[ep] = { ok: false, error: io.epError || 'رجع للـ CPU', loadMs }; try { await OnnxFa.unload(); } catch (e) {} continue; }
+      if (ep !== 'cpu' && io.ep !== 'gpu') { out[ep] = { ok: false, error: io.epError || 'رجع إلى المعالج المركزي', loadMs }; try { await OnnxFa.unload(); } catch (e) {} continue; }
+      if (ep === 'gpu16' && io.precision !== 'fp16') { out[ep] = { ok: false, error: io.fp16Error || 'هذا الكرت لا يدعم دقة 16', loadMs }; try { await OnnxFa.unload(); } catch (e) {} continue; }
       const t0 = Date.now(); const r = await withTimeout(OnnxFa.run(b64), 180000, 'وقت أطول من اللازم'); const ms = Date.now() - t0;
       const t1 = Date.now(); await withTimeout(OnnxFa.run(b64), 180000, 'وقت أطول من اللازم'); const ms2 = Date.now() - t1; // التانية: من غير تجهيز أول مرة
-      out[ep] = { ok: r.ep === ep, loadMs, ms, ms2, ep: r.ep || io.ep, epError: r.epError || io.epError || '', T: r.T, K: r.K, gpuName: io.gpuName || '', made: !!io.gpuMade };
-      if (r.ep !== ep) out[ep].error = r.epError || 'رجع للـ CPU وهو شغال';
+      const want = ep === 'cpu' ? 'cpu' : 'gpu';
+      out[ep] = { ok: r.ep === want && !r.fp16Error, loadMs, ms, ms2, ep: r.ep || io.ep, epError: r.epError || io.epError || '', T: r.T, K: r.K, gpuName: io.gpuName || '', made: !!io.gpuMade };
+      if (r.ep !== want) out[ep].error = r.epError || 'رجع إلى المعالج المركزي أثناء العمل';
+      else if (r.fp16Error) out[ep].error = 'دقة 16 أعطت أرقاماً غير صالحة: ' + r.fp16Error;
       if (ep === 'cpu') out.ref = r.b64;
       else if (out.ref && r.b64) out[ep].agree = logitAgree(out.ref, r.b64, r.K);
     } catch (e) { out[ep] = { ok: false, error: String((e && e.message) || e) }; }
     try { await OnnxFa.unload(); } catch (e) {}
   }
   delete out.ref;
-  out.nnapi = out.nnapi || {}; // توافق مع التقرير
   return out;
 }
 // نسبة الإطارات اللي أعلى رمز فيها واحد بين CPU والمعالج التاني (مقياس سريع إن النتيجة نفسها)
@@ -212,7 +215,7 @@ async function faGpu(path, M, threads, fp16) {
   return { ...io, gpuMade: !!prep.made };
 }
 async function faOpen(path, M, threads, ep) {
-  if (ep === 'gpu' || ep === 'gpu16') return await faGpu(path, M, threads, ep === 'gpu16'); // 5.5.0: دقة 32 أو 16
+  if (ep === 'gpu' || ep === 'gpu16') return await faGpu(path, M, threads, ep === 'gpu16'); // 5.4.2: دقة 32 أو 16
   if (/^nnapi/.test(ep) && OnnxFa.loadEp) {
     let io;
     try { io = await OnnxFa.loadEp(path, threads, 'nnapi-strict'); } catch (e) { io = { ep: 'cpu', epError: String((e && e.message) || e) }; }
@@ -253,6 +256,20 @@ async function fileChunk(m) {
 async function fileEnd(m) { const s = srcs[m.sid]; delete srcs[m.sid]; if (s.h) s.h.close(); return noScheme(s.f.uri); }
 const pcmPath = key => noScheme(new File(Paths.cache, 'pcm_' + key + '.raw').uri);
 
+const nameOf = u => { let d = u; try { d = decodeURIComponent(u); } catch (e) {} const id = d.indexOf('/document/') >= 0 ? d.slice(d.lastIndexOf('/document/') + 10) : d; const last = id.split('/').pop(); return last.indexOf(':') >= 0 && id.indexOf('/') < 0 ? last.slice(last.indexOf(':') + 1) : last; };
+// 5.4.2: اختيار مجلد ملف الصوت (إذن دائم) ⇒ الملفات الناتجة تُحفظ بجانبه
+async function pickDir() {
+  const SAF = FS.StorageAccessFramework;
+  if (!SAF) throw new Error('اختيار المجلد غير مدعوم هنا');
+  const p = await SAF.requestDirectoryPermissionsAsync();
+  return p && p.granted ? p.directoryUri : null;
+}
+// هل في المجلد (مباشرة) ملف بهذا الاسم؟ (المجلد اتسمح بيه قبل كده)
+async function dirHas(m) {
+  const SAF = FS.StorageAccessFramework;
+  if (!SAF || !m.dir) return false;
+  try { const kids = await SAF.readDirectoryAsync(m.dir); return kids.some(k => nameOf(k) === m.name); } catch (e) { return false; }
+}
 // 5.3.0: مجلد كامل من الموبايل (أندرويد بيسأل عن الإذن مرة) ⇒ كل الملفات اللي فيه وفي المجلدات اللي جواه
 async function pickFolder() {
   const SAF = FS.StorageAccessFramework;
@@ -260,7 +277,6 @@ async function pickFolder() {
   const p = await SAF.requestDirectoryPermissionsAsync();
   if (!p || !p.granted) return null;
   const out = [];
-  const nameOf = u => { let d = u; try { d = decodeURIComponent(u); } catch (e) {} const id = d.indexOf('/document/') >= 0 ? d.slice(d.lastIndexOf('/document/') + 10) : d; const last = id.split('/').pop(); return last.indexOf(':') >= 0 && id.indexOf('/') < 0 ? last.slice(last.indexOf(':') + 1) : last; };
   async function walk(uri, depth) {
     let kids = [];
     try { kids = await SAF.readDirectoryAsync(uri); } catch (e) { return false; }
@@ -395,6 +411,8 @@ export default function App() {
     else if (m.type === 'saveChunk') saveChunk(m).then(done, fail);
     else if (m.type === 'saveEnd') saveEnd(m).then(done, fail);
     else if (m.type === 'pickFolder') pickFolder().then(done, fail);
+    else if (m.type === 'pickDir') pickDir().then(done, fail);
+    else if (m.type === 'dirHas') dirHas(m).then(done, fail);
     else if (m.type === 'readUri') readUri(m).then(done, fail);
     else if (m.type === 'fileBegin') fileBegin(m).then(done, fail);
     else if (m.type === 'fileChunk') fileChunk(m).then(done, fail);
