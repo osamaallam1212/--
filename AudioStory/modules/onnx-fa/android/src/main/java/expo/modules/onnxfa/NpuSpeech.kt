@@ -36,6 +36,9 @@ object NpuSpeech {
 
   class NpuError(val code: String, msg: String) : Exception(msg)
 
+  // 3 صوت، 5 طلب، 9 إذن، 11 الخدمة اتقفلت، 12 لغة مش مدعومة، 13 حزمة اللغة مش متنزّلة، 14/15 متابعة التنزيل
+  private val FATAL = setOf(3, 5, 9, 11, 12, 13, 14, 15)
+
   // زرار «إيقاف»: بيقطع الجلسة الشغّالة فوراً
   @Volatile var cancelReq = false
 
@@ -299,7 +302,11 @@ object NpuSpeech {
         if (s.accepted) accepted = true
         if (s.error != 0 && s.error != SpeechRecognizer.ERROR_NO_MATCH && s.error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
           errors.add(s.error)
-          if (!accepted && s.parts.isEmpty()) throw NpuError("ERR_" + s.error, errName(s.error))
+          // 5.4.1: المحرك مشغول ⇒ نستنى شوية ونعيد نفس القطعة
+          if (s.error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && s.parts.isEmpty() && loops < 4) { Thread.sleep(800); continue }
+          // أخطاء مابتتصلحش بالإعادة (حزمة اللغة مش متنزّلة، اللغة مش مدعومة، الإذن، المحرك رفض الصوت…) ⇒ نقف فوراً ونرجّع السبب
+          // (قبل كده كانت بتتسجّل كملاحظة والقطعة بترجع فاضية ⇒ «مفيش كلام في الملف»)
+          if (s.parts.isEmpty() && (!accepted || s.error in FATAL)) throw NpuError("ERR_" + s.error, errName(s.error))
         }
         if (s.timedOut && s.parts.isEmpty()) throw NpuError("TIMEOUT", "المحرك ماردّش في الوقت")
         val base = a.toDouble() / SR
@@ -355,6 +362,8 @@ object NpuSpeech {
         break
       }
     }
+    // ولا كلمة والمحرك رجّع أخطاء ⇒ ده فشل مش صمت
+    if (!anyWords && errors.isNotEmpty()) throw NpuError("ERR_" + errors[0], errName(errors[0]))
     return mapOf(
       "words" to words,
       "text" to texts.joinToString(" "),
@@ -396,6 +405,7 @@ object NpuSpeech {
     12 -> "اللغة مش مدعومة (12)"
     13 -> "حزمة اللغة مش متنزّلة على الجهاز (13)"
     14 -> "مش قادر يتابع تنزيل اللغة (14)"
+    15 -> "مش قادر يتابع تنزيل اللغة (15)"
     else -> "خطأ $e"
   }
 

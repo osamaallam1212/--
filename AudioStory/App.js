@@ -322,7 +322,7 @@ async function saveEnd(m) {
 
 export default function App() {
   const ref = useRef(null);
-  const [npu, setNpuState] = useState(false); // 5.4.0: شريط الحالة أبيض في «وضع NPU»
+  const [, setNpuState] = useState(false); // 5.4.1: مابقاش بيغيّر الشكل
   setNpu = setNpuState;
   const [gen, setGen] = useState(0); // لو أندرويد قفل صفحة التطبيق غصب: نرجّعها من جديد (المشاريع محفوظة)
   // القناة المباشرة (AsBridge/evalJs): بتشتغل والتطبيق في الخلفية، عكس رسايل الـ WebView العادية
@@ -453,8 +453,9 @@ export default function App() {
     return () => { try { sub.remove(); sub2.remove(); } catch (e) {} };
   }, [reply]);
 
-  return React.createElement(View, { style: npu ? [styles.root, styles.npuRoot] : styles.root },
-    React.createElement(StatusBar, { barStyle: npu ? 'dark-content' : 'light-content', backgroundColor: npu ? '#ffffff' : '#0e1621' }),
+  // 5.4.1: وضع NPU بنفس شكل التطبيق العادي (شريط الحالة زي ما هو)
+  return React.createElement(View, { style: styles.root },
+    React.createElement(StatusBar, { barStyle: 'light-content', backgroundColor: '#0e1621' }),
     React.createElement(WebView, {
       key: 'web' + gen,
       ref,
@@ -485,5 +486,4 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0e1621', paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0 },
   web: { flex: 1, backgroundColor: '#0e1621' },
-  npuRoot: { backgroundColor: '#ffffff' },
 });

@@ -54,7 +54,7 @@ input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 .log-header{padding:10px 14px;font-size:.78rem;font-weight:800;color:var(--muted);border-bottom:1px solid var(--border);}
 .log-body{max-height:260px;overflow-y:auto;padding:10px 14px;font-size:.82rem;line-height:1.7;}
 .log-line{display:flex;gap:8px;align-items:flex-start;animation:log-in .25s ease both;}
-.log-ok{color:var(--green);}.log-err{color:var(--red);}.log-info{color:var(--muted);}
+.log-ok{color:var(--green);}.log-err{color:var(--red);}.log-info{color:var(--muted);}.log-warn{color:var(--yellow);}
 .log-dot{width:6px;height:6px;border-radius:50%;margin-top:8px;flex-shrink:0;background:currentColor;}
 .bar{height:10px;background:var(--card);border:1.5px solid var(--border);border-radius:20px;overflow:hidden;margin-top:16px;display:none;}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--green),#5fd97a,var(--green));background-size:200% auto;transition:width .35s ease;animation:bar-shine 2s linear infinite;}
@@ -222,6 +222,8 @@ body.in-proj .card.step-pane.on{animation:fadeUp .4s ease both}
 .modal-card input{margin-top:12px}
 .modal-btns{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .modal-btns .btn{width:100%}
+.np-card{max-height:88vh;overflow-y:auto}.np-card .g-seg button{font-size:.76rem;line-height:1.4}
+#npHint{font-size:.74rem;color:var(--muted);line-height:1.7;margin-top:8px}
 /* رسالة سريعة */
 .toast{position:fixed;left:50%;bottom:24px;z-index:95;transform:translate(-50%,30px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);font-weight:800;font-size:.84rem;padding:12px 18px;border-radius:999px;box-shadow:0 8px 28px #0005;transition:opacity .25s,transform .35s cubic-bezier(.2,.8,.2,1);max-width:92vw;text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
@@ -402,7 +404,7 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 .npu-tgl:active,.set-open:active{transform:scale(.95)}
 .npu-tgl .dot{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;background:transparent}
 .npu-tgl small{font-size:.7rem;font-weight:800;opacity:.75}
-.npu-badge{display:none;margin-inline-start:8px;padding:2px 8px;border-radius:6px;background:#000;color:#fff;font-size:.68rem;font-weight:900;letter-spacing:1.5px;vertical-align:middle;line-height:1.5;font-family:monospace,sans-serif}
+.npu-badge{display:none;margin-inline-start:8px;padding:2px 8px;border-radius:6px;background:var(--accent);color:#fff;font-size:.68rem;font-weight:900;letter-spacing:1.5px;vertical-align:middle;line-height:1.5;font-family:monospace,sans-serif}
 .home-verrow{display:flex;align-items:center;flex-wrap:wrap}
 #setPanel .modal-card{max-height:88vh;overflow-y:auto}
 .set-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
@@ -418,21 +420,10 @@ input[type=text]:focus,select:focus,textarea.ta:focus{outline:none!important;bor
 #npuTestStep{font-size:.8rem;font-weight:800;margin-bottom:8px}
 #npuReport{white-space:pre-wrap;direction:rtl;text-align:right;font-family:inherit;font-size:.78rem;line-height:1.85;background:var(--card);border-radius:14px;padding:12px;max-height:46vh;overflow:auto;user-select:text;-webkit-user-select:text}
 #npuTestBox .btn-row{margin-top:10px}
-html.npu{--bg:#fff;--surface:#fff;--card:#fff;--card2:#fff;--border:#000;--text:#000;--muted:#000;--blue:#000;--accent:#000;--accent2:#000;--accentSoft:#fff;--green:#000;--red:#000;--yellow:#000;--hl:#000;--mk:#000;--shadow:none;color-scheme:light}
-html.npu body{background:#fff!important;color:#000!important}
-html.npu *{box-shadow:none!important;text-shadow:none!important}
-html.npu .home-ic,html.npu .header .icon{filter:none!important}
-html.npu .pcard,html.npu .g-card,html.npu .card,html.npu .modal-card,html.npu .hset,html.npu .home-tabs,html.npu .ptop-back,html.npu .g-kid,html.npu .g-btn,html.npu .btn-ghost,html.npu .seg,html.npu .step-dot,html.npu #output,html.npu .set-row,html.npu #npuReport,html.npu .g-it,html.npu .g-pair,html.npu .gctx button,html.npu input,html.npu select,html.npu textarea{border:2px solid #000!important}
-html.npu .btn-green,html.npu .btn-blue,html.npu #runBtn,html.npu #newProj,html.npu .g-btn.pri,html.npu .htab.on,html.npu .seg button.on,html.npu .step-dot.on{background:#000!important;color:#fff!important}
-html.npu #backHome,html.npu .btn-ghost,html.npu .home-grp,html.npu .g-btn:not(.pri){background:#fff!important;color:#000!important}
-html.npu .npu-tgl{background:#000;color:#fff;border-color:#000}
+/* 5.4.1: وضع NPU بنفس شكل التطبيق العادي بالظبط (من غير أبيض وأسود) — بس الشارة والزرار بيبانوا إنه شغال */
+html.npu .npu-tgl{background:var(--accent);color:#fff;border-color:var(--accent)}
 html.npu .npu-tgl .dot{background:#fff;border-color:#fff}
 html.npu .npu-badge{display:inline-block}
-html.npu .modal{background:rgba(0,0,0,.72)}
-html.npu .toast{background:#000!important;color:#fff!important;border:2px solid #fff}
-html.npu .log-err{font-weight:900;text-decoration:underline}
-html.npu .pc-bar i,html.npu .bar i,html.npu #barFill{background:#000!important}
-html.npu a{color:#000;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -562,6 +553,22 @@ html.npu a{color:#000;text-decoration:underline}
   </div>
 </div>
 <div id="modal" class="modal"><div class="modal-card"><h3 id="mTitle"></h3><p id="mText"></p><input type="text" id="mInput" style="display:none"><div class="modal-btns" id="mBtns"></div></div></div>
+<!-- 5.4.1: مشروع جديد — نفس اختيارات المجموعة بالظبط بس لمشروع واحد -->
+<div id="npDlg" class="modal"><div class="modal-card np-card">
+  <h3>مشروع جديد</h3>
+  <div class="g-lbl">الناتج</div>
+  <div class="g-seg" id="npOut"><button type="button" data-v="html">ملف قراءة HTML</button><button type="button" data-v="txt">نص بس TXT</button><button type="button" data-v="both">الاتنين TXT + HTML</button></div>
+  <div id="npHqBox"><div class="g-lbl">دقة التفريغ (على الموبايل)</div>
+  <div class="g-seg" id="npHq"><button type="button" data-v="1">عالية — Large-v3-turbo (بنقط وفواصل)</button><button type="button" data-v="0">سريعة (الموديل الحالي)</button></div></div>
+  <div id="npModeBox"><div class="g-lbl">وضع الملف الناتج</div>
+  <div class="g-seg" id="npMode"><button type="button" data-v="story">قصة</button><button type="button" data-v="conv">محادثة</button><button type="button" data-v="align">محاذاة</button></div></div>
+  <div id="npSpkBox"><div class="g-lbl">عدد المتحدثين</div><div class="g-seg" id="npSpk"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button></div></div>
+  <div id="npLangBox"><div class="g-lbl">لغة الصوت</div><div class="g-seg" id="npLang"><button type="button" data-v="arabic">العربية</button><button type="button" data-v="english">English</button></div></div>
+  <div id="npFaBox"><div class="g-lbl">طريقة المحاذاة (لما تكتب النص بنفسك)</div>
+  <div class="g-seg" id="npFa"><button type="button" data-v="off">عادية</button><button type="button" data-v="on">دقيقة</button><button type="button" data-v="mms">الموديل فقط</button></div></div>
+  <div class="g-sub" id="npHint"></div>
+  <div class="modal-btns"><button type="button" class="btn btn-blue" id="npGo">اعمل المشروع</button><button type="button" class="btn btn-ghost" id="npX">إلغاء</button></div>
+</div></div>
 <div id="toast" class="toast"></div>
 <!-- ══ 5.4.0: الإعدادات (وضع NPU + اختبار NPU) ══ -->
 <div id="setPanel" class="modal"><div class="modal-card">
@@ -627,7 +634,7 @@ html.npu a{color:#000;text-decoration:underline}
   <label>عنوان الملف / القصة</label>
   <input type="text" id="title" placeholder="Lesson Story">
 
-  <label>وضع الملف الناتج</label>
+  <label id="fileModeLbl">وضع الملف الناتج</label>
   <select id="fileMode">
     <option value="story">وضع النص/القصة (الأصلي)</option>
     <option value="conv">وضع المحادثة (Person One / Person Two)</option>
@@ -638,6 +645,15 @@ html.npu a{color:#000;text-decoration:underline}
   <select id="speakerCount" style="display:none">
     <option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
   </select>
+
+  <label>الناتج</label>
+  <select id="pOut">
+    <option value="html">ملف قراءة HTML</option>
+    <option value="txt">نص بس TXT</option>
+    <option value="both">الاتنين TXT + HTML</option>
+  </select>
+  <div id="pHqBox" style="display:none"><label>دقة تفريغ النص (على الموبايل)</label>
+  <select id="pHq"><option value="1">عالية — Large-v3-turbo (بنقط وفواصل)</option><option value="0">سريعة (الموديل اللي في الخطوة 2)</option></select></div>
 
   <div class="nav-row">
     <button class="btn btn-green" data-go="2">التالي ← الخطوة 2</button>
@@ -706,6 +722,7 @@ html.npu a{color:#000;text-decoration:underline}
   <div class="bar" id="bar"><i id="barFill"></i></div>
   <div id="chunkInfo" style="display:none;margin-top:8px;font-weight:800;font-size:.85rem;color:var(--blue);text-align:center"></div>
   <button class="btn btn-blue" style="width:100%;margin-top:10px;display:none" id="alignDl">حمّل ملف المحاذاة (القارئ)</button>
+  <button class="btn btn-blue" style="width:100%;margin-top:10px;display:none" id="txtDl" type="button">حمّل ملف النص (TXT)</button>
   <button class="btn btn-green" style="width:100%;margin-top:16px" id="runBtn">ابدأ التفريغ ومحاذاة الصوت</button>
   <button class="btn btn-r" style="width:100%;margin-top:10px" id="stopBtn" type="button">إيقاف — كل اللي خلص بيتحفظ وتكمّل بعدين</button>
   <div id="preview"></div>
@@ -3269,6 +3286,37 @@ let KEEPU = false;
 const $ = id => document.getElementById(id);
 /* ══ محرّك التفريغ: الأصلي (whisper.cpp) لو التطبيق شغّال كتطبيق، وإلا محرّك المتصفح (البطيء) ══ */
 const NATIVE = (typeof window !== 'undefined' && window.sajelNative) || null;
+/* 5.4.1: «إيقاف» = وقوف فوري (مش بعد الخطوة الحالية).
+   أي عملية طويلة على الجهاز (تفريغ، تحميل موديل، محاذاة، قراية صوت) بتتسابق مع «بوابة الإيقاف»: أول ما تدوس إيقاف الشغل بيقف على طول
+   وكل اللي خلص بيتحفظ. العملية اللي كانت شغالة على الجهاز بتتقفل لوحدها (وبنستناها تخلص قبل التشغيل الجاي عشان مايحصلش تداخل). */
+const STOPG = { p: null, rej: null, zombies: new Set() };
+function stopGateOpen() { STOPG.p = new Promise((_, rej) => { STOPG.rej = rej; }); STOPG.p.catch(() => {}); }
+function stopGateFire() { const r = STOPG.rej; STOPG.rej = null; if (r) r(new Error('__STOP__')); }
+function stopGateClose() { STOPG.p = null; STOPG.rej = null; }
+function stoppable(p, cleanup) {
+  const gate = STOPG.p; if (!gate) return p;
+  let done = false; p = Promise.resolve(p); p.then(() => { done = true; }, () => { done = true; });
+  return Promise.race([p, gate]).catch(e => {
+    if (!done && e && e.message === '__STOP__') {
+      const z = p.then(v => (cleanup ? cleanup(v) : 0), () => 0).catch(() => 0).then(() => { STOPG.zombies.delete(z); });
+      STOPG.zombies.add(z);
+    }
+    throw e;
+  });
+}
+async function stopZombies() {
+  if (!STOPG.zombies.size) return;
+  try { log('⏳ لحظة — بيقفل اللي كان شغال على الجهاز قبل الإيقاف…', 'info'); } catch (e) {}
+  await Promise.all([...STOPG.zombies]);
+}
+(function stopWrapNative() {
+  if (!NATIVE) return;
+  const W = (o, k, cleanup) => { try { if (o && typeof o[k] === 'function') { const f = o[k]; o[k] = function () { return stoppable(f.apply(this, arguments), cleanup); }; } } catch (e) {} };
+  W(NATIVE, 'ensureModel'); W(NATIVE, 'transcribe'); W(NATIVE, 'nap');
+  if (NATIVE.npu) { W(NATIVE.npu, 'transcribe'); W(NATIVE.npu, 'file'); }
+  if (NATIVE.fa) { W(NATIVE.fa, 'info'); W(NATIVE.fa, 'run'); W(NATIVE.fa, 'load', () => NATIVE.fa.unload && NATIVE.fa.unload().catch(() => {})); }
+  if (NATIVE.pcm) { W(NATIVE.pcm, 'put'); W(NATIVE.pcm, 'read'); W(NATIVE.pcm, 'energy'); }
+})();
 let _tf = null;
 let TXT_HQ = false; // 5.3.4: تفريغ TXT بدقة عالية (موديل Large-v3-turbo)
 /* ══ 5.4.0 «وضع NPU» ══
@@ -3293,10 +3341,11 @@ const PROC_SEEN = {};
 function procReset(task) { PROC_SEEN[task] = new Set(); }
 // رجوع للـ CPU ⇒ إشعار دايماً (مرة لكل سبب في كل تشغيل عشان مايبقاش زحمة)
 function cpuAlert(task, why, part) {
+  if (STOP_REQ) return;
   const S = PROC_SEEN[task] || (PROC_SEEN[task] = new Set());
   const key = (part || '') + '|' + why; if (S.has(key)) return; S.add(key);
-  const msg = (part || task) + ' اشتغل على المعالج العادي (CPU) بدل ' + PROC_NAME[PROC] + ' — ' + (why || 'سبب غير معروف');
-  log('⚠️ ' + msg, 'err');
+  const msg = (part || task) + ' شغال على المعالج العادي (CPU) بدل ' + PROC_NAME[PROC] + ' — ' + (why || 'سبب غير معروف');
+  log('⚠️ ' + msg, 'warn');
   try { toast(msg); } catch (e) {}
   if (NATIVE && NATIVE.notify) NATIVE.notify('رجوع للمعالج العادي (CPU)', msg).catch(() => {});
 }
@@ -3306,12 +3355,23 @@ function procInfo(task, msg) {
   log(msg, 'info'); try { toast(msg); } catch (e) {}
 }
 const npuLangFor = lang => (lang === 'en' ? (/^en/i.test(NPU_LANG) ? NPU_LANG : 'en-US') : NPU_LANG);
-function npuFallback(why) {
+function npuFallback(why, quiet) {
   if (NPU_RUN.off) return;
   NPU_RUN.off = why;
+  if (quiet) return;
   // التفريغ اللي مايتعملش على الـ NPU بيروح للاختيار التاني — Whisper (على GPU لو متاح، وإلا CPU بإشعار)
-  log('⚠️ وضع NPU: ' + why + ' — التفريغ هيكمّل بـ Whisper (' + (PROC2 === 'gpu' ? 'الاختيار التاني: GPU' : 'الاختيار التاني: CPU') + ')', 'err');
-  if (PROC2 === 'cpu') cpuAlert('asr', 'محرك الكلام: ' + why, 'التفريغ');
+  log('ℹ️ وضع NPU: ' + why + ' — التفريغ هيكمّل بـ Whisper', 'warn');
+}
+// 5.4.1: حزمة لغة محرك الكلام مش متنزّلة على الموبايل (خطأ 12/13) ⇒ النظام يبدأ ينزّلها (مرة في كل تشغيل)، والمرة دي التفريغ بـ Whisper
+const npuLangIn = (list, tag) => { const t = String(tag).toLowerCase(), b = t.split('-')[0]; return (list || []).some(x => { x = String(x).toLowerCase().replace('_', '-'); return x === t || x === b || x.split('-')[0] === b && t === b; }); };
+const npuIsLangErr = e => /^ERR_1[23]$/.test(String(e && e.code || '')) || /\(1[23]\)/.test(String(e && e.message || ''));
+async function npuGetLang(tag) {
+  if (NPU_RUN.dl) return; NPU_RUN.dl = 1;
+  let ok = false; try { ok = await NATIVE.npu.download(tag); } catch (e) {}
+  const msg = ok ? 'حزمة لغة ' + tag + ' لمحرك الكلام مش متنزّلة على الموبايل — النظام بدأ ينزّلها دلوقتي (مرة واحدة). من التشغيل الجاي التفريغ هيبقى على الـ NPU، والمرة دي هيكمّل بـ Whisper'
+    : 'حزمة لغة ' + tag + ' لمحرك الكلام مش متنزّلة على الموبايل — نزّلها من الإعدادات ← «اختبار NPU» ← «نزّل حزمة اللغة»، والمرة دي التفريغ هيكمّل بـ Whisper';
+  log('📥 ' + msg, 'warn'); try { toast(msg); } catch (e) {}
+  if (NATIVE && NATIVE.notify) NATIVE.notify('حزمة لغة محرك الكلام', msg).catch(() => {});
 }
 // مرة في أول كل تشغيل: المحرك موجود؟ بياخد ملف صوت؟ بيدّي وقت الكلمات؟
 async function npuPrep() {
@@ -3323,7 +3383,7 @@ async function npuPrep() {
     if (!inf.audioSourceApi) throw new Error('المحرك محتاج أندرويد 13 أو أعلى عشان ياخد ملف صوت');
     if (!inf.wordTimingApi) throw new Error('وقت كل كلمة محتاج أندرويد 14 أو أعلى');
     try { await NATIVE.npu.mic(); } catch (e) {}
-    log('⚡ وضع NPU: التفريغ على محرك الكلام اللي في النظام' + (inf.engineName || inf.enginePkg ? ' (' + (inf.engineName || inf.enginePkg) + ')' : '') + ' — اللغة ' + NPU_LANG + ' — على الجهاز من غير نت', 'ok');
+    log('⚡ وضع NPU: التفريغ على محرك الكلام اللي في النظام' + (inf.engineName || inf.enginePkg ? ' (' + (inf.engineName || inf.enginePkg) + ')' : '') + ' — على الجهاز من غير نت', 'ok');
     return inf;
   } catch (e) { npuFallback(e.message); return null; }
 }
@@ -3355,13 +3415,13 @@ async function nativeAsr(modelId, progressCb) {
     if (wReady) return;
     // Whisper على GPU لو المعالج GPU، أو NPU والاختيار التاني GPU
     const wantGpu = procAndroid() && (PROC === 'gpu' || (PROC === 'npu' && PROC2 === 'gpu'));
-    const r = await NATIVE.ensureModel(modelId, p => { try { progressCb && progressCb({ status: 'progress', loaded: p, total: 1 }); } catch (e) {} }, wantGpu);
+    const r = await NATIVE.ensureModel(modelId, p => { if (!RUNNING) return; try { progressCb && progressCb({ status: 'progress', loaded: p, total: 1 }); } catch (e) {} }, wantGpu);
     wReady = true;
     if (wantGpu && r && typeof r === 'object') {
       if (r.gpu) log('⚡ Whisper شغال على كارت الشاشة (GPU)', 'ok');
-      else cpuAlert('asr', 'Whisper (whisper.rn) على أندرويد مابيدعمش الـ GPU' + (r.reasonNoGPU ? ' (' + r.reasonNoGPU + ')' : ''), 'التفريغ (Whisper)');
-    } else if (wantGpu) cpuAlert('asr', 'النسخة دي مابتبلّغش عن تسريع Whisper', 'التفريغ (Whisper)');
-    else if (PROC === 'npu' && PROC2 === 'cpu' && procAndroid()) cpuAlert('asr', NPU_RUN.off || 'محرك الكلام مش متاح', 'التفريغ (Whisper)');
+      else cpuAlert('asr', 'Whisper على أندرويد مالوش تشغيل على كارت الشاشة', 'التفريغ (Whisper)');
+    } else if (wantGpu) cpuAlert('asr', 'Whisper على أندرويد مالوش تشغيل على كارت الشاشة', 'التفريغ (Whisper)');
+    else if (PROC === 'npu' && procAndroid()) cpuAlert('asr', NPU_RUN.off || 'محرك الكلام مش متاح', 'التفريغ (Whisper)');
   };
   if (!npu) await ensureW();
   const f = async (segment, opts) => {
@@ -3370,6 +3430,18 @@ async function nativeAsr(modelId, progressCb) {
     for (let i = 0; i < segment.length; i++) { const v = Math.max(-1, Math.min(1, segment[i])); pcm[i] = v < 0 ? v * 32768 : v * 32767; }
     const lang = /\.en$/.test(modelId) ? 'en' : (opts && opts.language === 'english') ? 'en' : (opts && opts.language === 'arabic') ? 'ar' : 'auto';
     if (npu && !NPU_RUN.off) {
+      const tag = npuLangFor(lang);
+      // حزمة اللغة مش متنزّلة (حسب المحرك نفسه) ⇒ مانضيّعش وقت في جلسة هتفشل
+      if (!NPU_RUN.chk) { NPU_RUN.chk = 1;
+        const L = npu.installed, S = npu.supported;
+        if (Array.isArray(L) && (L.length || (Array.isArray(S) && S.length)) && !npuLangIn(L, tag)) {
+          if (Array.isArray(S) && S.length && !npuLangIn(S, tag) && !npuLangIn(npu.pending, tag)) npuFallback('محرك الكلام في الموبايل ده مابيدعمش لغة ' + tag + ' من غير نت');
+          else { await npuGetLang(tag); npuFallback('حزمة لغة ' + tag + ' لسه مش متنزّلة', true); }
+        }
+      }
+    }
+    if (npu && !NPU_RUN.off) {
+      const tag = npuLangFor(lang);
       try {
         const r = await NATIVE.npu.transcribe(new Uint8Array(pcm.buffer), { lang: npuLangFor(lang), timing: true, chunkSec: 30 });
         if (STOP_REQ) throw new Error('__STOP__');
@@ -3379,7 +3451,8 @@ async function nativeAsr(modelId, progressCb) {
         return { chunks: ((r && r.words) || []).map(w => ({ text: ' ' + w.w, timestamp: [w.s, w.e] })) };
       } catch (e) {
         if (STOP_REQ || e.message === '__STOP__' || e.code === 'STOPPED') throw new Error('__STOP__');
-        npuFallback('محرك الكلام: ' + e.message);
+        if (npuIsLangErr(e)) { await npuGetLang(tag); npuFallback('حزمة لغة ' + tag + ' لسه مش متنزّلة', true); }
+        else npuFallback('محرك الكلام: ' + String(e.message || e).replace(/^[\s\S]*Caused by:\s*/, '').slice(0, 160));
       }
     }
     await ensureW();
@@ -3557,6 +3630,7 @@ $('capBtn').addEventListener('click', async () => {
 });
 
 function log(msg, type = 'info') {
+  if ((type === 'err' || type === 'warn') && (() => { try { return STOP_REQ; } catch (e) { return false; } })()) return; // 5.4.1: بعد الإيقاف مافيش رسايل أخطاء من الحاجات اللي اتقطعت
   $('output').style.display = 'block';
   const row = document.createElement('div');
   row.className = 'log-line log-' + type;
@@ -4466,7 +4540,7 @@ async function doTranscribe() {
     if (!isEnglishOnly) { opts0.language = ALIGN ? $('lang').value : 'english'; opts0.task = 'transcribe'; }
     // نقاط الحفظ: بصمة الصوت + الموديل + اللغة (للتفريغ)، ونفس الكلام + النص والإعدادات (للمحاذاة)
     if (CUR) {
-      const sigA = JSON.stringify({ f: [selectedFile.size, await fileFp(selectedFile)], model: modelId, lang: ALIGN ? $('lang').value : 'english', mode: $('fileMode').value, nat: NAT, cs: CHUNK_S, ss: STRIDE_S, big: BIG, v: 1, ...(NPU_MODE && NAT ? { npu: NPU_LANG } : {}) });
+      const sigA = JSON.stringify({ f: [selectedFile.size, await fileFp(selectedFile)], model: modelId, lang: ALIGN ? $('lang').value : 'english', mode: $('fileMode').value, nat: NAT, cs: CHUNK_S, ss: STRIDE_S, big: BIG, v: 1, ...(NPU_MODE && NAT ? { npu: NPU_LANG, nv: 2 } : {}) });
       const sigT = sigA + '|' + JSON.stringify({ tr: TR_MODE, txt: TR_MODE === 'manual' ? hashStr($('manualText').value) : '', fa: FA_MODE, v: 1 });
       const had = await CK.begin(CUR.id, sigA, sigT);
       if (had) log('▶ استكمال من آخر نقطة: ' + had + ' قطعة صوت متفرّغة من قبل ومتحفظة — مش هتتعاد', 'ok');
@@ -4584,7 +4658,7 @@ async function doTranscribe() {
     log('✅ جاهز — انتقل للخطوة 3 لتصدير ملف MD', 'ok');
     endStatus = 'done';
   } catch (err) {
-    if (err && err.message === '__STOP__') { endStatus = 'paused'; log('⏸ اتوقف — كل اللي خلص اتحفظ، ولما تدوس «كمّل» هيكمّل من آخر نقطة', 'info'); }
+    if (STOP_REQ || (err && err.message === '__STOP__')) { endStatus = 'paused'; log('⏸ اتوقف — كل اللي خلص اتحفظ، ولما تدوس «كمّل» هيكمّل من آخر نقطة', 'info'); }
     else { console.error(err); log('❌ خطأ: ' + err.message, 'err'); }
   } finally {
     $('runBtn').disabled = false;
@@ -5839,7 +5913,8 @@ async function nativeAudio(file) {
     const stall = new Promise((_, rej) => { watch = setInterval(() => { if (Date.now() - last > 60000) rej(new Error('فك الصوت ماتحركش دقيقة كاملة')); }, 2000); });
     const fmt = t => { t = Math.max(0, t | 0); return Math.floor(t / 3600) + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
     let r;
-    try { r = await Promise.race([P.prepare(src, out, CORES, (p, t) => { last = Date.now(); info.textContent = 'فك الصوت: ' + (p >= 0 ? Math.round(p * 100) + '% — ' : '') + 'وصل ' + fmt(t || 0); if (p >= 0) prog(0.06 + p * 0.04); }), stall]); }
+    const keep = v => { if (v && v.n) { try { localStorage.setItem('pcm_' + key, JSON.stringify({ n: v.n, sum: v.sum, mn: v.mn, mx: v.mx })); } catch (e) {} } };
+    try { r = await Promise.race([stoppable(P.prepare(src, out, CORES, (p, t) => { last = Date.now(); if (!RUNNING) return; info.textContent = 'فك الصوت: ' + (p >= 0 ? Math.round(p * 100) + '% — ' : '') + 'وصل ' + fmt(t || 0); if (p >= 0) prog(0.06 + p * 0.04); }), keep), stall]); }
     finally { clearInterval(watch); }
     log('فك الصوت خلص في ' + Math.round((Date.now() - T1) / 1000) + ' ث', 'ok');
     st = { n: r.n, sum: r.sum, mn: r.mn, mx: r.mx };
@@ -5973,6 +6048,18 @@ const FA_BIG = { mms: { name: 'MMS', size: '~364MB' }, ar: { name: 'العربي
    على الموبايل مفيش نزول لموديل أضعف أبداً: لو الموديل القوي ماقدرش يشتغل ⇒ المشروع يقف بالسبب ويتكمّل بـ «كمّل من آخر نقطة». */
 const faModelFor = lang => (lang === 'arabic' ? 'ar' : 'mms');
 const FA_STRICT = () => !!(typeof NATIVE !== 'undefined' && NATIVE && NATIVE.fa && NATIVE.platform === 'android');
+// 5.4.1: رسايل أخطاء ONNX Runtime / الـ GPU بالإنجليزي ⇒ سبب قصير مفهوم
+function npuWhy(m) {
+  m = String(m || '').replace(/^[\s\S]*Caused by:\s*/, '').trim();
+  if (!m) return 'سبب غير معروف';
+  if (/fallback to CPU EP has been disabled|assigned to the default CPU EP|not supported|unsupported/i.test(m)) return 'فيه عمليات في الموديل الـ NPU مابيدعمهاش';
+  if (/NNAPI/i.test(m) && /not available|unavailable|failed to create/i.test(m)) return 'الـ NPU مش متاح للموديلات في الموبايل ده';
+  if (/vulkan|VK_|no gpu|gpu device/i.test(m)) return 'كارت الشاشة مش متاح (Vulkan)';
+  if (/out of memory|OOM|alloc/i.test(m)) return 'الذاكرة مش كفاية';
+  if (/space|ENOSPC|مساحة/i.test(m)) return 'المساحة الفاضية على الموبايل مش كفاية';
+  m = m.replace(/Error code\s*-\s*ORT_\w+\s*-\s*message:\s*/i, '');
+  return m.length > 120 ? m.slice(0, 117) + '…' : m;
+}
 function faStrictErr(msg) { const e = new Error(msg + ' — مااستخدمتش موديل أضعف. كل اللي خلص متحفظ: دوس «كمّل من آخر نقطة»'); e.faStrict = true; return e; }
 async function faBackend(model) {
   const want = model === 'ar' ? 'ar' : 'mms', BG = FA_BIG[want];
@@ -5987,23 +6074,28 @@ async function faBackend(model) {
         else {
           log(want === 'mms' ? '📥 تجهيز موديل MMS الكبير على الموبايل (أول مرة بيتنزّل ~364MB — يفضّل واي فاي)…' : '📥 تجهيز الموديل ' + BG.name + ' على الموبايل (أول مرة بيتنزّل ' + BG.size + ' — يفضّل واي فاي)…', 'info');
           procReset('fa');
-          const epReq = !procAndroid() ? 'cpu' : PROC === 'gpu' ? 'gpu' : PROC === 'npu' ? (PROC2 === 'gpu' ? 'nnapi>gpu' : 'nnapi>cpu') : 'cpu';
-          if (epReq !== 'cpu') log('🧠 المحاذاة (' + BG.name + ') على ' + PROC_NAME[PROC] + (PROC === 'npu' ? ' — والتاني ' + PROC_NAME[PROC2] : '') + (/gpu/.test(epReq) ? ' — أول مرة على الـ GPU بيتعمل نسخة منه على الموبايل (~1.3GB، مرة واحدة بس)' : ''), 'info');
-          const r = await N.fa.load(p => { prog(p); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '📥 موديل ' + BG.name + ': ' + Math.round(p * 100) + '%'; }, ECO ? 2 : CORES, want, epReq);
+          // 5.4.1: لو اتجرّب قبل كده إن الـ NPU مابيشغّلش الموديل ده كله ⇒ على الاختيار التاني على طول (من غير ما نستنى المحاولة كل مرة)
+          const npuNoKey = 'npuNo_' + want; let npuNo = ''; try { npuNo = PROC === 'npu' ? localStorage.getItem(npuNoKey) || '' : ''; } catch (e) {}
+          const epReq = !procAndroid() ? 'cpu' : PROC === 'gpu' ? 'gpu' : PROC === 'npu' ? (npuNo ? (PROC2 === 'gpu' ? 'gpu' : 'cpu') : PROC2 === 'gpu' ? 'nnapi>gpu' : 'nnapi>cpu') : 'cpu';
+          if (npuNo) procInfo('fa', 'ℹ️ المحاذاة (' + BG.name + ') على ' + PROC_NAME[PROC2] + ': الـ NPU في الموبايل ده مابيدعمش كل العمليات اللي في الموديل ده (اتجرّب قبل كده — «اختبار NPU و GPU» في الإعدادات بيجرّبه تاني)');
+          if (npuNo && epReq === 'cpu') cpuAlert('fa', 'الـ NPU مابيدعمش كل عمليات الموديل ده، واخترت CPU للي مايتعملش عليه', 'المحاذاة (' + BG.name + ')');
+          if (epReq !== 'cpu' && !npuNo) log('🧠 المحاذاة (' + BG.name + ') على ' + PROC_NAME[PROC] + (PROC === 'npu' ? ' — والتاني ' + PROC_NAME[PROC2] : '') + (/gpu/.test(epReq) ? ' — أول مرة على الـ GPU بيتعمل نسخة منه على الموبايل (~1.3GB، مرة واحدة بس)' : ''), 'info');
+          const r = await N.fa.load(p => { if (!RUNNING) return; prog(p); $('chunkInfo').style.display = 'block'; $('chunkInfo').textContent = '📥 موديل ' + BG.name + ': ' + Math.round(p * 100) + '%'; }, ECO ? 2 : CORES, want, epReq);
           $('chunkInfo').style.display = 'none';
           const pv = parseVocab(JSON.parse(r.vocab));
           // اختبار سريع (ثانية صمت) قبل البيوت: لو المحرّك مش هيقدر يشغّل الموديل نعرف فوراً
           const t1 = await N.fa.run(new Uint8Array(32000));
           let curEp = (t1 && t1.ep) || r.ep || 'cpu';
+          if (PROC === 'npu' && r.npuError && !npuNo) { try { localStorage.setItem(npuNoKey, APP_VERSION); } catch (e) {} }
           const part = 'المحاذاة (' + BG.name + ')';
           if (epReq !== 'cpu') {
             if (curEp === 'nnapi') log('⚡ ' + part + ' شغالة على الـ NPU (NNAPI)', 'ok');
             else if (curEp === 'gpu') {
-              if (PROC === 'npu') procInfo('fa', 'ℹ️ الـ NPU مايقدرش يشغّل ' + BG.name + ' بالكامل (' + String(r.npuError || '').slice(0, 140) + ') — اشتغلت على الاختيار التاني: كارت الشاشة (GPU)');
+              if (PROC === 'npu' && !npuNo) procInfo('fa', 'ℹ️ الـ NPU مابيدعمش كل العمليات اللي في ' + BG.name + ' (' + npuWhy(r.npuError) + ') — المحاذاة شغالة على الاختيار التاني: كارت الشاشة (GPU)');
               log('⚡ ' + part + ' شغالة على كارت الشاشة (GPU' + (r.gpuName ? ': ' + r.gpuName : '') + ')' + (r.gpuMade ? ' — نسخة الـ GPU اتعملت واتحفظت' : ''), 'ok');
             } else {
-              const why = PROC === 'npu' ? (PROC2 === 'gpu' ? 'الـ NPU: ' + String(r.npuError || '').slice(0, 140) + ' — والـ GPU: ' + String((t1 && t1.epError) || r.epError || '').slice(0, 140) : 'الـ NPU: ' + String(r.npuError || '').slice(0, 160) + ' (واخترت CPU للي مايتعملش على الـ NPU)')
-                : 'الـ GPU: ' + String((t1 && t1.epError) || r.epError || 'مش متاح').slice(0, 200);
+              const why = PROC === 'npu' ? (PROC2 === 'gpu' ? 'الـ NPU: ' + npuWhy(r.npuError) + ' — والـ GPU: ' + npuWhy((t1 && t1.epError) || r.epError) : 'الـ NPU: ' + npuWhy(r.npuError) + ' (واخترت CPU للي مايتعملش على الـ NPU)')
+                : 'الـ GPU: ' + npuWhy((t1 && t1.epError) || r.epError || 'مش متاح');
               cpuAlert('fa', why, part);
             }
           }
@@ -6012,13 +6104,14 @@ async function faBackend(model) {
             run: async x => { const n = x.length, b = new Int16Array(n); for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, x[i])); b[i] = v < 0 ? v * 32768 : v * 32767; }
               const o = await N.fa.run(new Uint8Array(b.buffer)); const bin = atob(o.b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
               // الـ GPU/NPU وقع في النص ⇒ نفس البيت اتعمل على CPU — إشعار بالسبب
-              if (o.ep && o.ep !== curEp) { if (o.ep === 'cpu') cpuAlert('fa', String(o.epError || 'وقع وهو شغال').slice(0, 200), part); curEp = o.ep; }
+              if (o.ep && o.ep !== curEp) { if (o.ep === 'cpu') cpuAlert('fa', npuWhy(o.epError || 'وقع وهو شغال'), part); curEp = o.ep; }
               return { T: o.T, K: o.K, data: new Float32Array(u.buffer) }; },
             done: () => N.fa.unload().catch(() => {}) };
         }
       }
     } catch (e) {
       $('chunkInfo').style.display = 'none';
+      if (e && e.message === '__STOP__') throw e;
       try { await N.fa.unload(); } catch (e2) {}
       if (e && e.faStrict) throw e;
       if (FA_STRICT()) throw faStrictErr('موديل ' + BG.name + ' ماقدرش يشتغل على الموبايل (' + e.message + ')' + (/تنزيل|download|network|HTTP/i.test(String(e.message)) ? '. أول مرة بيتنزّل: اتأكد إن النت شغال' : ''));
@@ -6880,7 +6973,7 @@ if (clearScriptBtn) clearScriptBtn.addEventListener('click', () => {
 
 $('modeAuto').addEventListener('click', () => setMode('auto'));
 $('modeManual').addEventListener('click', () => setMode('manual'));
-$('runBtn').addEventListener('click', doTranscribe);
+$('runBtn').addEventListener('click', () => projRunClick());
 $('buildBtn').addEventListener('click', doBuild);
 
 /* ══ محاذاة النص اليدوي مع الصوت ══
@@ -7261,8 +7354,8 @@ function resetWorkspace() {
     selectedFile = null; selectedAudioData = null; outHtml = null; AUDIO_BLOB = null; AUDIO_BLOB_FOR = null; ALIGN_HTML = null; ASR_WORDS = []; AUDIO_PCM = null; AIDATA = null;
     try { $('file').value = ''; } catch (e) {}
     $('selectedInfo').style.display = 'none'; $('selectedName').textContent = '';
-    formSet(DEFAULTS.form); setMode(DEFAULTS.tr); setFA(DEFAULTS.fa); setSpeed(DEFAULTS.faSpeed); setMmsOnly(DEFAULTS.mmsOnly); setMoModel(DEFAULTS.moModel); setEco(DEFAULTS.eco);
-    $('logBody').innerHTML = ''; $('alignDl').style.display = 'none'; $('preview').style.display = 'none'; $('preview').textContent = '';
+    formSet(DEFAULTS.form); pOutUi(); setMode(DEFAULTS.tr); setFA(DEFAULTS.fa); setSpeed(DEFAULTS.faSpeed); setMmsOnly(DEFAULTS.mmsOnly); setMoModel(DEFAULTS.moModel); setEco(DEFAULTS.eco);
+    $('logBody').innerHTML = ''; $('alignDl').style.display = 'none'; $('txtDl').style.display = 'none'; $('preview').style.display = 'none'; $('preview').textContent = '';
     $('dlBtn').classList.remove('visible'); $('toStep3').disabled = true; $('bar').style.display = 'none'; $('barFill').style.width = '0';
     $('chunkInfo').style.display = 'none'; $('resumeBox').style.display = 'none'; $('runBtn').textContent = TR_MODE === 'auto' ? '🚀 ابدأ التفريغ ومحاذاة الصوت' : '🎯 حاذِ نصي مع الصوت';
     goStep(1);
@@ -7284,6 +7377,7 @@ async function projLoad(m) {
     // بعد setFile (لأنها بتصفّر الناتج)
     if (d && d.out) { outHtml = d.out.html; outName = d.out.name; $('dlBtn').classList.add('visible'); }
     if (d && d.form && d.form.title != null) $('title').value = d.form.title;
+    pOutUi();
     goStep(d && d.step && (d.step < 3 || ASR_WORDS.length) && (d.step === 1 || selectedFile) ? d.step : 1);
     if (m.status === 'paused' || m.status === 'error') {
       $('resumeBox').style.display = 'block';
@@ -7362,15 +7456,91 @@ async function openProject(id) {
   const m = await pget('meta', id); if (!m) return;
   await projLoad(m); showProject();
 }
+/* 5.4.1: اختيارات المشروع الجديد (نفس اختيارات المجموعة): الناتج، دقة التفريغ، الوضع، عدد المتحدثين، اللغة، طريقة المحاذاة */
+const NP_DEF = () => ({ out: 'html', hq: '1', mode: (DEFAULTS && DEFAULTS.form && DEFAULTS.form.fileMode) || 'story', spk: '2', lang: 'arabic', fa: 'off' });
+function npAsk() {
+  return new Promise(res => {
+    let o = NP_DEF(); try { o = Object.assign(o, JSON.parse(localStorage.getItem('npOpts') || '{}')); } catch (e) {}
+    const D = $('npDlg'), segs = { npOut: 'out', npHq: 'hq', npMode: 'mode', npSpk: 'spk', npLang: 'lang', npFa: 'fa' };
+    const ui = () => {
+      Object.keys(segs).forEach(id => document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === String(o[segs[id]]))));
+      const txt = o.out === 'txt', txtish = o.out !== 'html', mode = txt ? 'align' : o.mode;
+      $('npHqBox').style.display = txtish && NATIVE ? '' : 'none';
+      $('npModeBox').style.display = txt ? 'none' : '';
+      $('npSpkBox').style.display = !txt && o.mode === 'conv' ? '' : 'none';
+      $('npLangBox').style.display = mode === 'align' ? '' : 'none';
+      $('npFaBox').style.display = txt ? 'none' : '';
+      $('npHint').textContent = txt ? 'نص بس: الصوت بيتفرّغ ويطلع ملف TXT مرتب في سطور وفقرات حسب سكتات المتكلم.'
+        : o.out === 'both' ? 'الاتنين: التفريغ بيتعمل مرة واحدة، ويطلع ملف TXT وملف القراءة HTML.' : mode === 'align' ? 'محاذاة: ملف قراءة HTML متحاذي مع الصوت كلمة بكلمة.' : 'القصة/المحادثة: بتكمّل خطواتها (الذكاء الاصطناعي وإنشاء الملف) زي ما هي.';
+    };
+    Object.keys(segs).forEach(id => { $(id).onclick = e => { const b = e.target.closest('button'); if (!b) return; o[segs[id]] = b.dataset.v; ui(); }; });
+    const close = v => { D.classList.remove('on'); D.onclick = null; res(v); };
+    $('npGo').onclick = () => { try { localStorage.setItem('npOpts', JSON.stringify(o)); } catch (e) {} close(o); };
+    $('npX').onclick = () => close(null);
+    D.onclick = e => { if (e.target === D) close(null); };
+    ui(); D.classList.add('on');
+  });
+}
+function npApply(o) {
+  const txt = o.out === 'txt', mode = txt ? 'align' : o.mode;
+  if ($('fileMode').value !== mode) { $('fileMode').value = mode; $('fileMode').dispatchEvent(new Event('change')); }
+  $('speakerCount').value = o.spk || '2'; $('lang').value = o.lang === 'english' ? 'english' : 'arabic';
+  $('pOut').value = o.out; $('pHq').value = o.hq === '0' ? '0' : '1';
+  if (!txt) { setFA(o.fa === 'on'); setMmsOnly(o.fa === 'mms'); }
+  if (o.out !== 'html' && o.hq !== '0') gHqSetup({ hq: '1' });
+  pOutUi();
+}
 async function newProject() {
   if (RUNNING) { const r = await ask('فيه مشروع شغال دلوقتي', 'استنى يخلص أو وقّفه الأول، وبعدين اعمل مشروع جديد.', [['افتح المشروع الشغال', 'go'], ['تمام', 'x', 'ghost']]); if (r === 'go') showProject(); return; }
+  const opts = await npAsk(); if (!opts) return;
   if (CUR) await projSave().catch(() => {});
   const all = await pall('meta').catch(() => []);
   const m = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: 'مشروع ' + (all.filter(x => !x.deletedAt).length + 1), autoName: true,
     created: Date.now(), updated: Date.now(), status: 'draft', pct: 0, stage: '', sizeAudio: 0, sizeData: 0, sizeCk: 0 };
   await pput('meta', m);
-  await projLoad(m); m.autoName = true; showProject(); projSave().catch(() => {});
+  await projLoad(m); m.autoName = true; npApply(opts); showProject(); projSave().catch(() => {});
 }
+/* الناتج في صفحة المشروع: نص بس ⇒ وضع المحاذاة (اللغة بتتختار) والوضع مستخبي؛ زرار TXT بيظهر لما الملف يبقى جاهز */
+function pOutUi() {
+  const o = $('pOut').value, txt = o === 'txt';
+  $('pHqBox').style.display = o !== 'html' && NATIVE ? 'block' : 'none';
+  $('fileModeLbl').style.display = $('fileMode').style.display = txt ? 'none' : '';
+  if (txt && $('fileMode').value !== 'align') { $('fileMode').value = 'align'; $('fileMode').dispatchEvent(new Event('change')); }
+  if (txt && $('alignDl').style.display !== 'none') $('alignDl').style.display = 'none';
+  $('txtDl').style.display = o !== 'html' && CUR && CUR.txtOk ? 'flex' : 'none';
+}
+$('pOut').addEventListener('change', () => { pOutUi(); try { projDirty(); } catch (e) {} });
+async function pTxtSave(t) {
+  if (!CUR) return;
+  await pput('data', { text: t, at: Date.now() }, CUR.id + ':txt');
+  CUR.txtOk = true; await projSave().catch(() => {}); await pput('meta', CUR).catch(() => {});
+  pOutUi(); log('✅ ملف النص (TXT) جاهز — ' + t.split(/\s+/).filter(Boolean).length + ' كلمة', 'ok');
+}
+// زرار التشغيل: نفس التفريغ/المحاذاة، ولو الناتج فيه TXT ⇒ النص بيتكتب ويتحفظ بعدها (نفس طريقة المجموعة بالظبط)
+async function projRunClick() {
+  if (RUNNING) return;
+  const o = $('pOut').value;
+  if (o === 'html') return doTranscribe();
+  if (!selectedFile) return doTranscribe(); // نفس رسالة «اختر ملف صوتي»
+  const man = TR_MODE === 'manual' ? $('manualText').value.trim() : '';
+  if (o === 'txt' && man) { await pTxtSave(man + '\n'); return; }
+  if (o === 'txt' && $('fileMode').value !== 'align') { $('fileMode').value = 'align'; $('fileMode').dispatchEvent(new Event('change')); }
+  GW_LAST = null;
+  TXT_HQ = $('pHq').value !== '0' ? gHqSetup({ hq: '1' }) : false;
+  try { await doTranscribe(); } finally { TXT_HQ = false; }
+  if (!CUR || CUR.status !== 'done') return;
+  const ws = (GW_LAST && GW_LAST.length) ? GW_LAST : (ASR_WORDS || []);
+  const t = man ? man + '\n' : ws.length ? gWordsToText(ws) : '';
+  if (t.trim()) await pTxtSave(t); else log('⚠️ مالقيتش نص أكتب منه ملف الـ TXT', 'err');
+  pOutUi();
+}
+$('txtDl').addEventListener('click', async () => {
+  if (!CUR) return;
+  const t = await pget('data', CUR.id + ':txt').catch(() => null);
+  if (!t || !t.text) { toast('ملف النص لسه مااتعملش'); return; }
+  const u = URL.createObjectURL(new Blob(['\uFEFF' + t.text], { type: 'text/plain;charset=utf-8' })), a = document.createElement('a');
+  a.href = u; a.download = ($('title').value || CUR.name || 'text').replace(/[\\/:*?"<>|]/g, '_') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+});
 async function hardDelete(id) {
   const m0 = await pget('meta', id).catch(() => null);
   if (m0 && m0.kind === 'group') { try { const d = await pget('data', id); if (d && d.pool) for (const x of d.pool.media || []) await pdel('audio', x.id).catch(() => {}); } catch (e) {} }
@@ -7437,7 +7607,8 @@ async function checkBattery(prompt) {
   return ok;
 }
 async function projRunStart() {
-  STOP_REQ = false; RUNNING = true; lastBg = 0;
+  await stopZombies();
+  STOP_REQ = false; RUNNING = true; lastBg = 0; stopGateOpen();
   $('stopBtn').classList.add('on'); $('resumeBox').style.display = 'none';
   if (CUR) { CUR.status = 'working'; CUR.pct = CUR.pct || 0; await pput('meta', CUR).catch(() => {}); }
   if (NATIVE && NATIVE.bg) {
@@ -7446,7 +7617,7 @@ async function projRunStart() {
   }
 }
 async function projRunEnd(status) {
-  RUNNING = false; STOP_REQ = false; PCT_FLOOR = 0;
+  RUNNING = false; STOP_REQ = false; PCT_FLOOR = 0; stopGateClose();
   if (status === 'done' && CUR && CUR.pcm && NATIVE && NATIVE.pcm) { try { await NATIVE.pcm.del(CUR.pcm); } catch (e) {} CUR.pcm = null; }
   $('stopBtn').classList.remove('on');
   if (NATIVE && NATIVE.bg) { try { await NATIVE.bg.stop(); } catch (e) {} }
@@ -7465,7 +7636,8 @@ function requestStop() {
   if (STOP_REQ) return;
   STOP_REQ = true; $('stopBtn').classList.remove('on');
   try { if (NATIVE && NATIVE.abort) NATIVE.abort().catch(() => {}); } catch (e) {} // 5.3.5: يقطع الموديل الشغّال نفسه (مش يستنى القطعة تخلص)
-  toast('⏸ هيقف بعد الخطوة الحالية ويحفظ كل اللي خلص'); log('⏸ طلب إيقاف — هيقف بعد الخطوة الحالية', 'info');
+  stopGateFire(); // 5.4.1: وقوف فوري — اللي مستني على الجهاز بيتساب ويقف لوحده
+  toast('⏸ وقف — كل اللي خلص اتحفظ');
 }
 window.__onBgStop = requestStop;
 // الملفات اللي بتتنزّل على الموبايل بتروح فولدر التنزيلات
@@ -7603,7 +7775,7 @@ async function moRun(audio, bigFile) {
   let be = null, tB = Date.now();
   if (!BOTH) {
     const NMx = MODEL === 'ar' ? 'العربي الكبير' : 'MMS';
-    try { be = await faBackend(MODEL === 'ar' ? 'ar' : undefined); } catch (e) { if (e && e.faStrict) throw e; log('⚠️ موديل ' + NMx + ' ماتحمّلش (' + (e && e.message || e) + ') — النص هيتوزّع بالطريقة الاحتياطية بدل ما يقف', 'err'); be = null; }
+    try { be = await faBackend(MODEL === 'ar' ? 'ar' : undefined); } catch (e) { if (e && (e.faStrict || e.message === '__STOP__' || STOP_REQ)) throw e; log('⚠️ موديل ' + NMx + ' ماتحمّلش (' + (e && e.message || e) + ') — النص هيتوزّع بالطريقة الاحتياطية بدل ما يقف', 'err'); be = null; }
     log('⏱ تحميل موديل ' + NMx + ': ' + ((Date.now() - tB) / 1000).toFixed(1) + ' ث', 'info');
     if (be && be.kind !== 'mms' && MODEL === 'mms') log('ℹ️ موديل MMS الكبير مش متاح هنا — بيستخدم موديل المحاذاة الخفيف بنفس الطريقة (عربي بس)', 'info');
     if (be && be.kind !== 'ar' && MODEL === 'ar') log('ℹ️ الموديل العربي الكبير مش متاح دلوقتي — بيستخدم موديل المحاذاة العربي الخفيف بنفس الطريقة', 'info');
@@ -7708,10 +7880,10 @@ async function moRun(audio, bigFile) {
    ونفس الاستكمال) وعليه علامة parent. الملفات اللي بتتضاف بتتحفظ فوراً على الجهاز تحت رقم المشروع اللي هيتعمل منها،
    فمفيش نسخ تاني وقت الإنشاء، وكله بيرجع لو التطبيق اتقفل. */
 const G_MAX = 100;
-const APP_VERSION = '5.4.0';
+const APP_VERSION = '5.4.1';
 try { const hv = document.getElementById('homeVer'); if (hv) hv.textContent = 'AudioStory ' + APP_VERSION; } catch (e) {}
 /* ══ 5.4.0: زرار «وضع NPU» + الإعدادات + «اختبار NPU» ══ */
-// 5.4.0: اختيار المعالج — «وضع NPU» = المعالج NPU (الثيم الأبيض والأسود + شارة NPU)
+// 5.4.0: اختيار المعالج — «وضع NPU» = المعالج NPU (شارة NPU؛ من 5.4.1 بنفس ألوان التطبيق العادية)
 function procSet(p, tell) {
   if (p !== 'cpu' && p !== 'npu' && p !== 'gpu') p = 'cpu';
   if (p !== 'npu') { PROC_PREV = p; try { localStorage.setItem('procPrev', p); } catch (e) {} }
@@ -7815,6 +7987,8 @@ async function npuTest(file) {
     const wl = /^en/i.test(L) ? 'en' : 'ar';
     try { R.wh = await NATIVE.npu.whisperBench({ raw, start: 0, count: clip, modelId: ($('model') && $('model').value) || '', language: wl, threads: CORES }); } catch (e) { R.wh = { error: e.message }; }
     try { R.fa = await NATIVE.npu.faBench({ raw, start: 0, count: Math.min(clip, MMS_CLIP * SRr), threads: Math.min(CORES, 4), model: wl === 'en' ? 'mms' : 'ar', unblockGpu: true }); } catch (e) { R.fa = { error: e.message }; }
+    // 5.4.1: نتيجة الـ NPU في الاختبار هي اللي بتتفتكر (الشغل العادي بيعدّي المحاولة لو الـ NPU مابيدعمش الموديل)
+    try { const k = 'npuNo_' + (wl === 'en' ? 'mms' : 'ar'), n = R.fa && R.fa.nnapi; if (n && n.ok) localStorage.removeItem(k); else if (n && n.error) localStorage.setItem(k, APP_VERSION); } catch (e) {}
   } catch (e) { R.fatal = e.message; }
   finally { if (raw) NATIVE.pcm.del(raw).catch(() => {}); btn.disabled = false; step(''); }
   NPU_REPORT = npuReportText(R, L);
@@ -8302,7 +8476,7 @@ async function gRenderKids() {
     const live = RUNNING && CUR && CUR.id === k.id, bar = live || k.status === 'paused' || k.status === 'working' || k.status === 'error';
     return '<div class="g-kid' + (live ? ' live' : '') + '" style="--i:' + i + '" data-k="' + k.id + '"><div class="g-no">' + (k.order || i + 1) + '</div><div class="g-km"><div class="g-kn">' + esc(k.name) + '</div><div class="g-ks">' + gKidStatus(k) + (k.txt ? ' · 📄 ' + esc(gBase(k.txt)) : '') + '</div>' + (bar ? '<div class="pc-bar"><i style="width:' + (k.pct || 0) + '%"></i></div>' : '') + '</div><button class="g-kx" data-kx="' + k.id + '" type="button" title="خيارات">⋯</button></div>';
   }).join('') : '<div class="g-empty" style="padding:22px">' + (kids.length ? 'مفيش نتيجة' : 'لسه مفيش مشاريع — ضيف الملفات واربطها ودوس «إنشاء المشاريع»') + '</div>';
-  const r = $('gRun'); r.textContent = GQ && GQ.gid === G.id ? (GQ.stop ? 'بيقف بعد الخطوة الحالية…' : 'إيقاف تشغيل الكل') : ok && ok < kids.length ? 'كمّل تشغيل الباقي (' + (kids.length - ok) + ')' : 'شغّل الكل';
+  const r = $('gRun'); r.textContent = GQ && GQ.gid === G.id ? (GQ.stop ? 'بيقف…' : 'إيقاف تشغيل الكل') : ok && ok < kids.length ? 'كمّل تشغيل الباقي (' + (kids.length - ok) + ')' : 'شغّل الكل';
   r.className = 'g-btn wide ' + (GQ && GQ.gid === G.id ? 'red' : 'pri'); r.disabled = !kids.length || (ok === kids.length && !(GQ && GQ.gid === G.id));
   $('gOutN').textContent = ok ? ok + ' ملف جاهز' : '';
   G.kids = kids.length; G.ready = ok;
