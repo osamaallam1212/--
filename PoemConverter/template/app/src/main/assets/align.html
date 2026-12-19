@@ -1,0 +1,1080 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><script>
+"use strict";
+function nk(w) { return String(w).replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLowerCase().replace(/[^\p{L}\p{N}]/gu,''); }
+
+const FA_ALT = { 'أ': 'اء', 'إ': 'اء', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ة': 'هت', 'ؤ': 'وء', 'ئ': 'يء', 'ء': '', 'ک': 'ك', 'ی': 'ي', 'ھ': 'ه' };
+function faTokens(V, w) {
+  const out = [];
+  for (const ch of String(w).normalize('NFC')) {
+    if (/[ً-ٰٟـ]/.test(ch)) continue;
+    if (V[ch] != null && ch.length === 1 && !/[<>|]/.test(ch)) { out.push(V[ch]); continue; }
+    const alt = FA_ALT[ch]; if (alt) { for (const a of alt) if (V[a] != null) { out.push(V[a]); break; } continue; }
+    const lc = ch.toLowerCase(); if (V[lc] != null && /\p{L}/u.test(lc)) out.push(V[lc]);
+  }
+  return out;
+}
+
+function preciseOnset(audio, t) {
+  const SR = 16000, H = 32, a = Math.floor((t - 0.3) * SR), b = Math.floor((t + 0.15) * SR);
+  if (a < 0 || b > audio.length) return null;
+  const n = Math.floor((b - a) / H), e = new Float32Array(n);
+  for (let f = 0; f < n; f++) { let x = 0; const o = a + f * H; for (let k = 0; k < H; k++) { const v = audio[o + k]; x += v * v; } e[f] = Math.sqrt(x / H); }
+  const iT = Math.round(0.3 * SR / H), pre = Array.from(e.slice(0, Math.max(1, iT - Math.round(0.06 * SR / H)))).sort((x, y) => x - y);
+  const floor = pre[pre.length >> 1] || 0; let peak = 0; for (let f = iT; f < n; f++) if (e[f] > peak) peak = e[f];
+  if (peak < floor * 4 || peak < 0.004) return null; // مفيش سكتة واضحة قبل الكلام
+  const thr = floor + 0.1 * (peak - floor);
+  for (let f = Math.max(0, iT - Math.round(0.08 * SR / H)); f + 3 < n && f <= iT + Math.round(0.06 * SR / H); f++)
+    if (e[f] > thr && e[f + 1] > thr && e[f + 2] > thr) return (a + f * H) / SR;
+  return null;
+}
+
+function parseVocab(j) {
+  const toMap = v => { if (Array.isArray(v)) { const o = {}; v.forEach((t, i) => { o[String(t)] = i; }); return o; } if (v && typeof v === 'object' && Object.values(v).every(x => typeof x === 'number')) return v; return null; };
+  let vocab = toMap(j);
+  if (!vocab) for (const k of ['vocab', 'token2id', 'tokens', 'labels', 'dictionary', 'id2token']) { if (j && j[k] != null) { vocab = toMap(j[k]); if (vocab) break; } }
+  if (!vocab) throw new Error('قاموس الموديل بصيغة مش مفهومة');
+  let blank = j && (j.blank_id != null ? j.blank_id : j.blank != null ? j.blank : null);
+  if (blank == null) blank = ['<blank>', '<pad>', '-', '<b>'].map(t => vocab[t]).find(x => x != null);
+  return { vocab, blank: blank != null ? blank : 0, delim: vocab['|'] != null ? vocab['|'] : -1 };
+}
+
+/* ═══ MMSONLY:CORE BEGIN ═══
+   وضع «MMS فقط (بدون Whisper)» — الجزء الحسابي (من غير واجهة ولا تخزين).
+   Whisper مابيتحمّلش ولا بيشتغل خالص. موديل MMS لوحده بيعمل كل حاجة:
+   1) مخرجات CTC للصوت كله مرة واحدة (نوافذ 20ث + 1.5ث سياق من كل ناحية؛ كل نافذة بتتحفظ أول ما تخلص)
+   2) فك جشع (greedy) لنفس المخرجات = نص تقريبي بأزمنته
+   3) مطابقة النص التقريبي مع نصك بعد التطبيع: نقاط ارتكاز (تسلسلات حروف فريدة) + محاذاة تسلسلية ⇒ مدى زمني لكل جزء من نصك
+   4) محاذاة إجبارية دقيقة لكل جزء على مداه بس (من نفس المخرجات — الموديل مابيشتغلش تاني)
+   الزمن: الثانية = رقم الإطار × مدة الإطار (320 / 16000 = 0.02ث) + بداية المقطع.
+   رقم الإطار هنا «عالمي» (من أول الملف) = بداية النافذة بالإطارات + رقم الإطار جوه النافذة. */
+const MO = { SR: 16000, HOP: 320, CORE: 1000, CTX: 75, Q: 8, PEN: 0, MAXCELLS: 6e6, LIM: 2.5e6, MISS: 255 };
+MO.FD = MO.HOP / MO.SR;
+// عدد إطارات wav2vec2 لعدد عينات n (طبقات الالتفاف: نافذة 400 عينة وخطوة 320)
+const moNF = n => n >= 400 ? Math.floor((n - 400) / MO.HOP) + 1 : 0;
+
+/* log-softmax لكل إطار ⇒ تخزين مضغوط (بايت لكل قيمة، دقة 0.125) + أعلى رمز في الإطار (للفك الجشع).
+   d = مخرجات الموديل [T×K]، الإطارات [t0,t1) بتتكتب في q/am من الموضع o */
+function moPack(d, K, t0, t1, q, am, o) {
+  for (let t = t0; t < t1; t++) {
+    const b = t * K; let mx = -Infinity, ai = 0;
+    for (let k = 0; k < K; k++) { const v = d[b + k]; if (v > mx) { mx = v; ai = k; } }
+    let z = 0; for (let k = 0; k < K; k++) z += Math.exp(d[b + k] - mx);
+    const lz = mx + Math.log(z);
+    if (!isFinite(lz)) throw new Error('مخرجات الموديل فيها قيم مش رقمية');
+    const r = (o + t - t0) * K;
+    for (let k = 0; k < K; k++) { const v = Math.round((lz - d[b + k]) * MO.Q); q[r + k] = v > 254 ? 254 : v < 0 ? 0 : v; }
+    am[o + t - t0] = ai;
+  }
+}
+// إطار «سكوت» (الموديل ماطلّعهوش لأنه آخر الملف): blank مؤكد
+function moFillBlank(K, blank, q, am, o0, o1) { for (let o = o0; o < o1; o++) { q.fill(254, o * K, o * K + K); q[o * K + blank] = 0; am[o] = blank; } }
+// إطار «ناقص» (الموديل فشل فيه بعد كل المحاولات): بيتعلّم عشان أي جزء عليه يتوزّع بالطريقة الاحتياطية
+function moFillMiss(K, q, am, o0, o1) { q.fill(0, o0 * K, o1 * K); am.fill(MO.MISS, o0, o1); }
+
+/* الفك الجشع: أعلى رمز في كل إطار، نشيل التكرار المتتالي وblank ⇒ [رمز، أول إطار، آخر إطار+1] */
+function moGreedy(AM, nF, blank, keep) {
+  const tok = [], f0 = [], f1 = []; let prev = -1;
+  for (let f = 0; f < nF; f++) {
+    const a = AM[f];
+    if (a === MO.MISS || a === blank || !keep[a]) { prev = -1; continue; }
+    if (a === prev) { f1[f1.length - 1] = f + 1; continue; }
+    tok.push(a); f0.push(f); f1.push(f + 1); prev = a;
+  }
+  return { tok, f0, f1 };
+}
+
+/* «هيكل» الكلمة للمطابقة: الحروف اللي الموديل بيسمعها بثبات.
+   لاتيني (MMS): الحركات a/e/o والهمزة/العين (') بتتشال، i⇒y و u⇒w، والحروف المزدوجة (th/dh/kh/gh/sh) حرف واحد،
+   والحرف المكرر ورا بعضه (شدة أو تكرار CTC) حرف واحد. عربي (الموديل الخفيف): الألف/الهمزات بتتشال، ة⇒ه، ؤ⇒و، ئ⇒ي */
+const MO_DG = { th: 'T', dh: 'T', kh: 'K', gh: 'G', sh: 'S' };
+function moSkelChars(chars, owners, latin, sameOwnerOnly) {
+  const c = [], o0 = [], o1 = [];
+  for (let i = 0; i < chars.length; i++) {
+    let ch = chars[i]; const ow = owners[i];
+    if (latin) {
+      if (ch === 'a' || ch === 'e' || ch === 'o' || ch === "'") continue;
+      if (ch === 'i') ch = 'y'; else if (ch === 'u') ch = 'w';
+      else if (i + 1 < chars.length && chars[i + 1] === 'h' && MO_DG[ch + 'h'] && (!sameOwnerOnly || owners[i + 1] === ow)) { ch = MO_DG[ch + 'h']; i++; }
+    } else {
+      if (/[اىءأإآٱ|]/.test(ch) || !/[\p{L}]/u.test(ch)) continue;
+      if (ch === 'ة') ch = 'ه'; else if (ch === 'ؤ') ch = 'و'; else if (ch === 'ئ') ch = 'ي';
+    }
+    const code = ch.charCodeAt(0), L = c.length;
+    if (L && c[L - 1] === code && (!sameOwnerOnly || o1[L - 1] === ow)) { o1[L - 1] = owners[i]; continue; }
+    c.push(code); o0.push(ow); o1.push(owners[i]);
+  }
+  return { c: Uint16Array.from(c), o0: Int32Array.from(o0), o1: Int32Array.from(o1) };
+}
+// حروف قريبة من بعض في السمع (الاستبدال بينها أرخص)
+const MO_SIM = (() => { const m = new Set(); ['szS', 'tdT', 'kqgGK', 'bpf', 'mn', 'hK', 'yj', 'ثسص', 'ذزدظض', 'طت', 'قك', 'حه', 'عء', 'يئى', 'وؤ'].forEach(g => { for (const a of g) for (const b of g) if (a !== b) m.add(a.charCodeAt(0) * 65536 + b.charCodeAt(0)); }); return m; })();
+const moSim = (a, b) => MO_SIM.has(a * 65536 + b);
+
+/* محاذاة تسلسلية (برمجة ديناميكية) بين حروف نصك [a0,a1) والنص التقريبي [b0,b1).
+   fs/fe = طرف مجاني (كلام زيادة في الصوت قبل/بعد النص). بيكتب map[حرف النص] = حرف النص التقريبي المطابق */
+function moDP(A, B, a0, a1, b0, b1, fs, fe, map) {
+  const n = a1 - a0, m = b1 - b0, W = m + 1, CS = 12, CSS = 5, CD = 10, CI = 7;
+  const tr = new Uint8Array((n + 1) * W); let prev = new Int32Array(W), cur = new Int32Array(W);
+  for (let j = 0; j <= m; j++) { prev[j] = fs ? 0 : j * CI; tr[j] = 2; }
+  for (let i = 1; i <= n; i++) {
+    const ai = A[a0 + i - 1], row = i * W; cur[0] = prev[0] + CD; tr[row] = 1;
+    for (let j = 1; j <= m; j++) {
+      const bj = B[b0 + j - 1];
+      let v = prev[j - 1] + (ai === bj ? 0 : moSim(ai, bj) ? CSS : CS), t = 3;
+      const d = prev[j] + CD; if (d < v) { v = d; t = 1; }
+      const s = cur[j - 1] + CI; if (s < v) { v = s; t = 2; }
+      cur[j] = v; tr[row + j] = t;
+    }
+    const x = prev; prev = cur; cur = x;
+  }
+  let j = m; if (fe) { let bv = prev[m]; for (let q = 0; q < m; q++) if (prev[q] < bv) { bv = prev[q]; j = q; } }
+  let i = n;
+  while (i > 0 && j > 0) {
+    const t = tr[i * W + j];
+    if (t === 3) { const x = A[a0 + i - 1], y = B[b0 + j - 1]; if (x === y || moSim(x, y)) map[a0 + i - 1] = b0 + j - 1; i--; j--; }
+    else if (t === 1) i--; else j--;
+  }
+}
+/* نقاط ارتكاز: تسلسل K حرف موجود مرة واحدة بس في نصك (جوه المنطقة) ومرة واحدة بس في النص التقريبي،
+   وبعدين أطول سلسلة متصاعدة في الاتجاهين (اللي بيعدّي ترتيبها بيتشال) */
+function moAnchors(A, B, a0, a1, b0, b1) {
+  const na = a1 - a0, nb = b1 - b0;
+  for (const K of [14, 11, 9, 7, 5]) {
+    if (K * 3 > Math.min(na, nb)) continue;
+    const hash = (S, p) => { let h1 = 2166136261 | 0, h2 = 0; for (let k = 0; k < K; k++) { const c = S[p + k]; h1 = Math.imul(h1 ^ c, 16777619); h2 = (h2 * 31 + c) & 0x1fffff; } return (h1 >>> 0) * 2097152 + h2; };
+    const ca = new Map(), cb = new Map();
+    for (let p = a0; p + K <= a1; p++) { const h = hash(A, p); ca.set(h, ca.has(h) ? -1 : p); }
+    for (let p = b0; p + K <= b1; p++) { const h = hash(B, p); cb.set(h, cb.has(h) ? -1 : p); }
+    let pairs = [];
+    ca.forEach((pa, h) => { if (pa < 0) return; const pb = cb.get(h); if (pb == null || pb < 0) return;
+      for (let k = 0; k < K; k++) if (A[pa + k] !== B[pb + k]) return; pairs.push([pa, pb]); });
+    // نص بيتكرر كتير (لازمة/آيات متكررة) ⇒ مفيش تسلسلات فريدة كفاية ⇒ نستخدم النادرة (لحد 4 مرات في كل ناحية) وأطول سلسلة متصاعدة بتختار الصح منها
+    if (pairs.length < Math.max(3, Math.min(na, nb) / 4000)) {
+      const oa = new Map(), ob = new Map(), add = (m, h, p) => { const v = m.get(h); if (v === undefined) m.set(h, [p]); else if (v.length <= 4) v.push(p); };
+      for (let p = a0; p + K <= a1; p++) add(oa, hash(A, p), p);
+      for (let p = b0; p + K <= b1; p++) add(ob, hash(B, p), p);
+      const more = [];
+      oa.forEach((la, h) => { if (la.length > 4) return; const lb = ob.get(h); if (!lb || lb.length > 4) return;
+        for (const pa of la) for (const pb of lb) { let eq = true; for (let k = 0; k < K && eq; k++) eq = A[pa + k] === B[pb + k]; if (eq) more.push([pa, pb]); } });
+      if (more.length > pairs.length) pairs = more;
+    }
+    if (!pairs.length) continue;
+    pairs.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+    const tails = [], prv = new Int32Array(pairs.length).fill(-1);
+    for (let q = 0; q < pairs.length; q++) {
+      let lo = 0, hi = tails.length; const v = pairs[q][1];
+      while (lo < hi) { const md = (lo + hi) >> 1; if (pairs[tails[md]][1] < v) lo = md + 1; else hi = md; }
+      if (lo > 0) prv[q] = tails[lo - 1]; tails[lo] = q;
+    }
+    const ch = []; for (let q = tails[tails.length - 1]; q >= 0; q = prv[q]) ch.push(pairs[q]); ch.reverse();
+    // نقاط متداخلة/متلاصقة ⇒ مدى واحد [بداية في النص، بداية في التقريبي، الطول]
+    const runs = [];
+    for (const [pa, pb] of ch) {
+      const r = runs[runs.length - 1];
+      if (r && pa - r[0] === pb - r[1] && pa <= r[0] + r[2]) { r[2] = Math.max(r[2], pa + K - r[0]); continue; }
+      if (r && (pa < r[0] + r[2] || pb < r[1] + r[2])) continue; // متداخلة بشكل مش متسق ⇒ نتجاهلها
+      runs.push([pa, pb, K]);
+    }
+    if (runs.length) return runs;
+  }
+  return [];
+}
+// المطابقة كلها: نقاط ارتكاز بالتكرار جوه كل فجوة، والفجوات الصغيرة بالبرمجة الديناميكية
+function moAlign(A, B) {
+  const map = new Int32Array(A.length).fill(-1), st = [[0, A.length, 0, B.length, 1, 1]];
+  let guard = 0;
+  while (st.length && guard++ < 4e6) {
+    const [a0, a1, b0, b1, fs, fe] = st.pop(), na = a1 - a0, nb = b1 - b0;
+    if (na <= 0 || nb <= 0) continue;
+    if (na * nb <= MO.LIM || (Math.min(na, nb) <= 48 && na * nb <= 1.2e7)) { moDP(A, B, a0, a1, b0, b1, fs, fe, map); continue; }
+    const an = moAnchors(A, B, a0, a1, b0, b1);
+    if (an.length) {
+      let pa = a0, pb = b0;
+      an.forEach(([ai, bi, L], q) => { st.push([pa, ai, pb, bi, q === 0 ? fs : 0, 0]); for (let k = 0; k < L; k++) map[ai + k] = bi + k; pa = ai + L; pb = bi + L; });
+      st.push([pa, a1, pb, b1, 0, fe]);
+      continue;
+    }
+    // مفيش ولا نقطة ارتكاز في المنطقة الكبيرة دي: نقسمها على القطر لحتت صغيرة (المحاذاة الإجبارية بعدين بتتأكد)
+    const P = Math.ceil(Math.sqrt(na * nb / MO.LIM)) + 1;
+    for (let p = P - 1; p >= 0; p--) st.push([a0 + Math.floor(na * p / P), a0 + Math.floor(na * (p + 1) / P), b0 + Math.floor(nb * p / P), b0 + Math.floor(nb * (p + 1) / P), p === 0 ? fs : 0, p === P - 1 ? fe : 0]);
+  }
+  return map;
+}
+
+/* المحاذاة الإجبارية (Viterbi على مخرجات CTC) لمجموعة أجزاء متتالية من نصك على مدى زمني واحد.
+   حالة «كلام غريب» (زي <star>) في الأول والآخر وبين كل جزء والتاني: بتبلع أي صوت مالوش نص من غير ما تبوّظ التوقيت.
+   lp = لوغاريتم الاحتمال [T×K]، mx = أعلى قيمة في كل إطار. ترجع لكل كلمة {f0,f1,conf,nf} (إطارات محلية) أو null لو مستحيل */
+function moFA(lp, mx, T, K, segs, tok, blank, delim) {
+  const kind = [], sym = [], own = [], preds = [];
+  const add = (k, e, o) => { kind.push(k); sym.push(e); own.push(o); preds.push(null); return kind.length - 1; };
+  const G0 = add(2, -1, -1); preds[G0] = [G0];
+  const starts = [G0]; let prevExits = null, prevStar = G0, any = false;
+  segs.forEach(ws => {
+    const seq = [], ow = [];
+    ws.forEach(w => { if (!tok[w] || !tok[w].length) return; if (delim >= 0 && seq.length) { seq.push(delim); ow.push(-1); } tok[w].forEach(t => { seq.push(t); ow.push(w); }); });
+    if (!seq.length) return;
+    if (any) { const S = add(2, -1, -1); preds[S] = [S].concat(prevExits); prevStar = S; }
+    const base = kind.length, L = 2 * seq.length + 1;
+    for (let s = 0; s < L; s++) add(s & 1 ? 1 : 0, s & 1 ? seq[s >> 1] : blank, s & 1 ? ow[s >> 1] : -1);
+    for (let s = 0; s < L; s++) {
+      const p = [base + s]; if (s >= 1) p.push(base + s - 1);
+      if ((s & 1) && s >= 2 && seq[s >> 1] !== seq[(s >> 1) - 1]) p.push(base + s - 2);
+      if (s <= 1) { p.push(prevStar); if (prevExits) prevExits.forEach(x => { if (!(s === 1 && kind[x] === 1 && sym[x] === seq[0])) p.push(x); }); if (!any) starts.push(base + s); }
+      preds[base + s] = p;
+    }
+    prevExits = [base + L - 1, base + L - 2]; any = true;
+  });
+  if (!any) return { words: new Map(), conf: 0 };
+  const G1 = add(2, -1, -1); preds[G1] = [G1].concat(prevExits);
+  const ends = [G1].concat(prevExits), S = kind.length;
+  if (T < 1) return null;
+  if (T * S > MO.MAXCELLS) throw new Error('المقطع كبير على الذاكرة (' + T + '×' + S + ')');
+  const pS = new Int32Array(S + 1); let tot = 0; for (let s = 0; s < S; s++) { pS[s] = tot; tot += preds[s].length; } pS[S] = tot;
+  const pL = new Int32Array(tot); for (let s = 0, o = 0; s < S; s++) for (const x of preds[s]) pL[o++] = x;
+  const NEG = -1e30, bp = new Int32Array(T * S); let prev = new Float64Array(S).fill(NEG), cur = new Float64Array(S);
+  const em = (s, t) => kind[s] === 2 ? mx[t] - MO.PEN : lp[t * K + sym[s]];
+  for (const s of starts) prev[s] = em(s, 0);
+  for (let t = 1; t < T; t++) {
+    const row = t * S;
+    for (let s = 0; s < S; s++) {
+      let b = NEG, a = -1;
+      for (let o = pS[s]; o < pS[s + 1]; o++) { const p = pL[o]; if (prev[p] > b) { b = prev[p]; a = p; } }
+      cur[s] = a < 0 ? NEG : b + em(s, t); bp[row + s] = a;
+    }
+    const x = prev; prev = cur; cur = x;
+  }
+  let s = -1, bv = NEG / 2; for (const e of ends) if (prev[e] > bv) { bv = prev[e]; s = e; }
+  if (s < 0) return null;
+  const words = new Map(); let cs = 0, cn = 0;
+  for (let t = T - 1; t >= 0 && s >= 0; t--) {
+    if (kind[s] === 1 && own[s] >= 0) {
+      const w = own[s], c = lp[t * K + sym[s]] - mx[t]; let r = words.get(w);
+      if (!r) words.set(w, r = { f0: t, f1: t, sum: 0, nf: 0 }); else r.f0 = t;
+      r.sum += c; r.nf++; cs += c; cn++;
+    }
+    s = t ? bp[t * S + s] : -1;
+  }
+  words.forEach(r => { r.conf = r.sum / r.nf; });
+  return { words, conf: cn ? cs / cn : -99 };
+}
+
+/* حروف لاتيني لموديل MMS بنفس طريقة الكتابة اللي اتدرّب عليها (uroman): حرف لكل حرف، و⇒w، ي⇒y، ة/ى⇒a، والتشكيل بيتشال.
+   (اختبار على تلاوة حقيقية: الموديل بيسمع «الذي» althy و«مغفرة» mghfra — التحويل القديم كان بيكتبهم adhdhi / mghfrh) */
+const MO_AR = { 'ا': 'a', 'أ': 'a', 'إ': 'i', 'آ': 'a', 'ٱ': 'a', 'ى': 'a', 'ة': 'a', 'ء': "'", 'ؤ': "'", 'ئ': 'y', 'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j', 'ح': 'h', 'خ': 'kh', 'د': 'd', 'ذ': 'th',
+  'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh', 'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z', 'ع': "'", 'غ': 'gh', 'ف': 'f', 'ق': 'q', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h', 'و': 'w', 'ي': 'y',
+  'پ': 'p', 'چ': 'ch', 'ڤ': 'v', 'گ': 'g', 'ک': 'k', 'ی': 'y', 'ھ': 'h' };
+function moRoman(w) { let o = ''; for (const c of String(w).normalize('NFC').toLowerCase()) { if (MO_AR[c] != null) o += MO_AR[c]; else if (/[a-z']/.test(c)) o += c; } return o; }
+function moTokens(V, w) { const out = []; for (const ch of moRoman(w)) if (V[ch] != null) out.push(V[ch]); return out; }
+/* الكلمات اللي ماتقرتش (بعد ما كل حاجة اتحسبت): pick = 'fast' (الأسرع) أو 'safe' (الأضمن)
+   الأسرع: مابتاخدش وقت (بدايتها = بداية الكلمة المقروءة اللي بعدها) ⇒ التتبع مابيعدّيش عليها
+   الأضمن: السكون اللي حواليها (من نهاية المقروءة اللي قبلها لبداية اللي بعدها) بيتقسم عليها بالتساوي
+   W = [{s,e,st}] بالترتيب؛ st: 'ok' مقروءة، 'fb' توزيع احتياطي (ليها وقت)، 'un' مش مقروءة */
+function moPlaceUnread(W, pick, endAll) {
+  let i = 0;
+  while (i < W.length) {
+    if (W[i].st !== 'un') { i++; continue; }
+    let j = i; while (j < W.length && W[j].st === 'un') j++;
+    const P = i > 0 ? W[i - 1] : null, N = j < W.length ? W[j] : null, n = j - i;
+    if (pick === 'fast') {
+      const t = N ? N.s : endAll + 1; // آخر الملف: بعد نهاية الصوت (التتبع مايوصلهاش)
+      for (let k = i; k < j; k++) { W[k].s = t; W[k].e = t; }
+    } else {
+      const a = P ? P.e : 0; let b = N ? N.s : endAll; if (!(b >= a)) b = a;
+      for (let k = i; k < j; k++) { W[k].s = a + (b - a) * (k - i) / n; W[k].e = a + (b - a) * (k - i + 1) / n; }
+    }
+    i = j;
+  }
+}
+// توزيع احتياطي بطريقة «الأضمن»: كلمات مقطع على مداه بالتساوي
+function moEven(W, ids, a, b) { const n = ids.length; if (!(b >= a)) b = a; ids.forEach((k, q) => { W[k].s = a + (b - a) * q / n; W[k].e = a + (b - a) * (q + 1) / n; W[k].st = 'fb'; }); }
+// بدايات غير متناقصة على طول الملف
+function moMonotonic(W) { let last = 0; W.forEach(w => { if (!(w.s >= last)) w.s = last; if (!(w.e >= w.s)) w.e = w.s; last = w.s; }); }
+/* ═══ MMSONLY:CORE END ═══ */
+/* ═══ MMSONLY:PIPE BEGIN ═══
+   خطوات وضع «MMS فقط» (من غير واجهة): حساب المخرجات للصوت كله، تحديد مدى كل جزء، المحاذاة الدقيقة مع إعادة المحاولة والتوزيع الاحتياطي.
+   ctx = { log, checkStop, yieldUI, prog, store:{get(i),put(i,row)}, fast } */
+
+// مخرجات الموديل للصوت كله، نافذة نافذة (كل نافذة بتتحفظ أول ما تخلص ⇒ الاستكمال بيكمّل من أول نافذة ناقصة)
+async function moEmissions(src, be, K, blank, ctx) {
+  const HOP = MO.HOP; let nF = src.len != null ? moNF(src.len) : Infinity;
+  let AM = new Uint8Array(Number.isFinite(nF) ? nF : 4 * MO.CORE);
+  const grow = need => { if (need > AM.length) { const x = new Uint8Array(Math.max(need, AM.length * 2)); x.set(AM); AM = x; } };
+  let fails = 0, reloads = 0, done = 0, cached = 0, sumMs = 0;
+  async function win(c0, c1, q, am, base, depth) {
+    try {
+      const s0 = Math.max(0, c0 - MO.CTX) * HOP;
+      const x = await src.get(s0, (c1 + MO.CTX - 1) * HOP + 400);
+      if (!x || x.length < 400) { moFillBlank(K, blank, q, am, c0 - base, c1 - base); return 0; }
+      if (ctx.fast && moSilent(x)) { moFillBlank(K, blank, q, am, c0 - base, c1 - base); return 0; }
+      const o = await be.run(x), Te = moNF(x.length);
+      if (!o || o.K !== K) throw new Error('حجم مخرجات الموديل اتغيّر');
+      if (Math.abs(o.T - Te) > 2) throw new Error('عدد الإطارات مش متوقع (' + o.T + ' بدل ' + Te + ')');
+      const t0 = c0 - s0 / HOP, t1 = Math.min(o.T, c1 - s0 / HOP);
+      if (t1 > t0) moPack(o.data, K, t0, t1, q, am, c0 - base);
+      if (t1 - t0 < c1 - c0) moFillBlank(K, blank, q, am, c0 - base + Math.max(0, t1 - t0), c1 - base);
+      return 0;
+    } catch (e) {
+      if (e && e.message === '__STOP__') throw e;
+      const why = String(e && e.message || e), at = (c0 * MO.FD).toFixed(1) + '–' + (c1 * MO.FD).toFixed(1) + 'ث';
+      if (depth < 2 && c1 - c0 >= 100) {
+        ctx.log('↻ إعادة محاولة نافذة ' + at + ' على جزئين أقصر — السبب: ' + why, 'err');
+        const m = (c0 + c1) >> 1;
+        return (await win(c0, m, q, am, base, depth + 1)) + (await win(m, c1, q, am, base, depth + 1));
+      }
+      ctx.log('⚠️ نافذة ' + at + ' فشلت بعد كل المحاولات (' + why + ') — كلماتها هتتوزّع بالطريقة الاحتياطية', 'err');
+      moFillMiss(K, q, am, c0 - base, c1 - base); return c1 - c0;
+    }
+  }
+  for (let wi = 0; wi * MO.CORE < nF; wi++) {
+    ctx.checkStop();
+    const c0 = wi * MO.CORE;
+    if (src.ensure) { await src.ensure((c0 + MO.CORE + MO.CTX) * HOP + 400); if (src.len != null) nF = moNF(src.len); }
+    if (c0 >= nF) break;
+    const c1 = Math.min(nF, c0 + MO.CORE), t0 = Date.now();
+    let row = ctx.store.get(wi);
+    if (!row || !row.am || row.am.length !== c1 - c0 || row.q.length !== (c1 - c0) * K) {
+      const q = new Uint8Array((c1 - c0) * K), am = new Uint8Array(c1 - c0);
+      const miss = await win(c0, c1, q, am, c0, 0);
+      row = { q, am };
+      if (miss >= c1 - c0) {
+        // النافذة كلها فشلت: ممكن الموديل نفسه وقع ⇒ نحاول نحمّله تاني (مرة كل شوية) ونعيدها
+        if (++fails >= 2 && ctx.reload && reloads < 3) {
+          reloads++; fails = 0; ctx.log('↻ الموديل فشل في نافذتين ورا بعض — بيتحمّل من جديد', 'err');
+          try { be = await ctx.reload(); const q2 = new Uint8Array(q.length), am2 = new Uint8Array(am.length); if ((await win(c0, c1, q2, am2, c0, 0)) < c1 - c0) row = { q: q2, am: am2 }; } catch (e) { if (e && e.message === '__STOP__') throw e; ctx.log('⚠️ إعادة تحميل الموديل مانفعتش: ' + e.message, 'err'); }
+        }
+      } else fails = 0;
+      await ctx.store.put(wi, row);
+      done++; sumMs += Date.now() - t0;
+    } else cached++;
+    grow(c1); AM.set(row.am, c0);
+    ctx.prog(c1, nF, done ? sumMs / done : 0, cached);
+    await ctx.yieldUI();
+    if (done && ctx.nap) await ctx.nap(Date.now() - t0);
+  }
+  if (!Number.isFinite(nF)) nF = 0;
+  return { nF, AM: AM.subarray(0, nF), cached, done };
+}
+// نافذة صامتة تماماً؟ (للتسريع الاختياري بس)
+function moSilent(x) { const F = 320; let loud = 0, nf = 0; for (let i = 0; i + F <= x.length; i += F) { let e = 0; for (let k = 0; k < F; k += 4) e += x[i + k] * x[i + k]; if (Math.sqrt(e / (F / 4)) > 0.006) loud++; nf++; } return nf > 0 && loud / nf < 0.01; }
+
+// لوغاريتم الاحتمال لإطارات [f0,f1) من المخرجات المحفوظة
+function moLp(store, K, f0, f1) {
+  const T = f1 - f0, lp = new Float32Array(T * K), mx = new Float32Array(T); let miss = 0;
+  for (let f = f0; f < f1;) {
+    const wi = Math.floor(f / MO.CORE), row = store.get(wi), c0 = wi * MO.CORE, e = Math.min(f1, c0 + MO.CORE);
+    for (; f < e; f++) {
+      const o = f - c0, t = f - f0;
+      if (!row || row.am[o] === MO.MISS || o >= row.am.length) { miss++; lp.fill(-30, t * K, t * K + K); mx[t] = 0; continue; }
+      let m = -1e9;
+      for (let k = 0; k < K; k++) { const v = -row.q[o * K + k] / MO.Q; lp[t * K + k] = v; if (v > m) m = v; }
+      mx[t] = m;
+    }
+  }
+  return { lp, mx, miss };
+}
+
+/* تحديد مكان كل كلمة من نصك في النص التقريبي (الفك الجشع) ⇒ af0/af1 بالإطارات العالمية، وsolid = مطابقة واثقة */
+function moLocate(Wd, inv, latin, G) {
+  const tc = [], to = [];
+  Wd.forEach((w, k) => w.tok.forEach(t => { tc.push(inv[t] || ''); to.push(k); }));
+  const A = moSkelChars(tc, to, latin, true);
+  const B = moSkelChars(G.tok.map(t => inv[t] || ''), G.tok.map((t, i) => i), latin, false);
+  const map = A.c.length && B.c.length ? moAlign(A.c, B.c) : new Int32Array(A.c.length).fill(-1);
+  const n = Wd.length, nS = new Int32Array(n), nM = new Int32Array(n), f0 = new Int32Array(n).fill(-1), f1 = new Int32Array(n).fill(-1);
+  for (let i = 0; i < A.c.length; i++) {
+    const w = A.o0[i]; nS[w]++; const j = map[i]; if (j < 0) continue; nM[w]++;
+    const a = G.f0[B.o0[j]], b = G.f1[B.o1[j]]; if (f0[w] < 0 || a < f0[w]) f0[w] = a; if (b > f1[w]) f1[w] = b;
+  }
+  const part = k => k >= 0 && k < n && nS[k] > 0 && nM[k] / nS[k] >= 0.5;
+  let solid = 0;
+  Wd.forEach((w, k) => {
+    w.nS = nS[k]; w.nM = nM[k]; w.af0 = f0[k]; w.af1 = f1[k];
+    const r = nS[k] ? nM[k] / nS[k] : 0;
+    // مطابقة واثقة: نص حروفها على الأقل اتطابق، وجنبها كلمة اتطابقت (أو هي نفسها طويلة ومتطابقة كلها)
+    w.solid = nM[k] > 0 && r >= 0.5 && (nS[k] >= 2 || nM[k] === nS[k]) && (part(k - 1) || part(k + 1) || (nS[k] >= 3 && nM[k] === nS[k]));
+    if (w.solid) solid++;
+  });
+  return { solid, skelText: A.c.length, skelAudio: B.c.length };
+}
+// سرعة القراءة (إطارات لكل حرف من الهيكل) من الكلمات الواثقة المتتالية
+function moRate(Wd) {
+  const r = [];
+  for (let k = 1; k < Wd.length; k++) { const a = Wd[k - 1], b = Wd[k]; if (a.solid && b.solid && !b.ls && a.nS > 0) { const d = b.af0 - a.af0; if (d > 0 && d < 150) r.push(d / a.nS); } }
+  if (r.length < 5) return 6;
+  r.sort((x, y) => x - y); return Math.max(2, Math.min(25, r[r.length >> 1]));
+}
+/* الأجزاء: كل سطر (ولو طويل يتقسم كل 20 كلمة) ⇒ مهام محاذاة: جزء واثق على مداه، أو مجموعة أجزاء مالهاش مطابقة على الفجوة بين جيرانها */
+function moPlan(Wd, nF) {
+  const segs = []; let cur = [];
+  Wd.forEach((w, k) => { if ((w.ls && cur.length) || cur.length >= 20) { segs.push(cur); cur = []; } cur.push(k); });
+  if (cur.length) segs.push(cur);
+  const rate = moRate(Wd), M = 25, chars = ids => ids.reduce((x, k) => x + Math.max(1, Wd[k].nS), 0);
+  const info = segs.map(ids => {
+    const so = ids.filter(k => Wd[k].solid && !Wd[k].nosolid);
+    // الجزء «واثق» لو فيه كلمتين واثقتين على الأقل (أو ربع كلماته) وحروفهم 30% من حروفه على الأقل — مطابقة صدفة لكلمة واحدة مابتكفيش
+    if (!so.length || so.length < Math.min(2, ids.length) || so.length < 0.25 * ids.length || chars(so) < 0.3 * chars(ids)) return { ids, solid: false };
+    const a = so[0], b = so[so.length - 1];
+    const lead = chars(ids.slice(0, ids.indexOf(a))) * (ids.indexOf(a) ? 1 : 0), trail = chars(ids.slice(ids.indexOf(b) + 1)) * (ids.indexOf(b) < ids.length - 1 ? 1 : 0);
+    return { ids, solid: true, c0: Wd[a].af0, c1: Wd[b].af1, lo: Wd[a].af0 - Math.round(rate * lead) - M, hi: Wd[b].af1 + Math.round(rate * trail) + M };
+  });
+  const jobs = [];
+  for (let s = 0; s < info.length;) {
+    const I = info[s];
+    if (I.solid) {
+      const P = info.slice(0, s).reverse().find(x => x.solid), N = info.slice(s + 1).find(x => x.solid);
+      // المدى: من نهاية الجزء الواثق اللي قبله لبداية اللي بعده (حالة «الكلام الغريب» بتبلع أي كلام زيادة في الطرفين)، بحد أقصى 30ث زيادة
+      const lo = Math.max(0, Math.min(I.lo, P ? P.c1 - 10 : 0), I.c0 - 1500), hi = Math.min(nF, Math.max(I.hi, N ? N.c0 + 10 : nF), I.c1 + 1500);
+      const f0 = Math.min(lo, I.c0), f1 = Math.max(hi, Math.min(nF, I.c1));
+      // b0/b1 = مدى الجزء نفسه (من غير التوسيع) — ده اللي بيتوزّع عليه لو كل المحاولات فشلت
+      jobs.push({ segs: [I.ids], f0, f1, solid: true, c0: I.c0, c1: I.c1, b0: Math.max(f0, Math.min(I.c0, I.lo)), b1: Math.min(f1, Math.max(I.c1, I.hi)) });
+      s++; continue;
+    }
+    let e = s; while (e < info.length && !info[e].solid) e++;
+    const P = s > 0 ? info[s - 1] : null, N = e < info.length ? info[e] : null;
+    const g0 = Math.max(0, P ? P.c1 - 10 : 0), g1 = Math.min(nF, N ? N.c0 + 10 : nF), run = info.slice(s, e).map(x => x.ids);
+    if (g1 - g0 <= 4500) jobs.push({ segs: run, f0: g0, f1: Math.max(g0, g1), solid: false });
+    else { // فجوة طويلة جداً: كل جزء على نصيبه منها بالتناسب مع طوله (+ هامش)، والمحاذاة الإجبارية بتدوّر جوّه
+      const tot = run.reduce((x, ids) => x + chars(ids), 0); let acc = 0;
+      run.forEach(ids => { const c = chars(ids), a = g0 + (g1 - g0) * acc / tot, b = g0 + (g1 - g0) * (acc + c) / tot; acc += c;
+        const pad = Math.min(1500, Math.max(250, b - a)), lo = Math.max(g0, Math.floor(a - pad)), hi = Math.min(g1, Math.ceil(b + pad));
+        jobs.push({ segs: [ids], f0: lo, f1: Math.max(lo, Math.min(hi, lo + 4500)), solid: false, b0: Math.floor(a), b1: Math.ceil(b) }); });
+    }
+    s = e;
+  }
+  return { jobs, segs, rate };
+}
+/* تنفيذ المهام: محاذاة إجبارية على المدى. لو فشلت (ذاكرة، مقطع مستحيل، مخرجات ناقصة، خطأ) ⇒ نفس المقطع على أجزاء أقصر،
+   ولو كل المحاولات فشلت ⇒ كلماته تتوزّع على مداه بطريقة «الأضمن». مفيش وقوف أبداً. */
+const MO_UN = { CW: -7.0, CWS: -4.0, C: -4.5, CS: -2.6, CU: -1.8, ISO: 0.3 };
+async function moRunJobs(plan, Wd, store, K, blank, delim, ctx) {
+  const tok = Wd.map(w => w.tok), stat = { ok: 0, un: 0, fb: 0, retried: 0, fbSeg: 0 };
+  const allIds = j => j.segs.flat();
+  const mark = (ids, st) => ids.forEach(k => { Wd[k].st = st; });
+  async function run(job, depth, label) {
+    const ids = allIds(job), f0 = Math.max(0, job.f0), f1 = Math.max(f0, job.f1);
+    try {
+      ctx.checkStop();
+      if (!ids.some(k => tok[k].length)) { mark(ids, 'un'); return; }
+      if (f1 - f0 < 2) { if (!job.solid) { mark(ids, 'un'); return; } throw new Error('المدى الزمني فاضي'); }
+      // إطارات ناقصة (الموديل فشل فيها) على أطراف المدى بس ⇒ نقص المدى عليها؛ لو جوه الجزء نفسه ⇒ فشل (إعادة محاولة/توزيع احتياطي)
+      const tr = moTrimMiss(store, f0, f1, job.solid ? job.c0 : null, job.solid ? job.c1 : null);
+      if (!tr) throw new Error('مخرجات الموديل ناقصة في المدى ده');
+      const g0 = tr[0], g1 = tr[1];
+      const { lp, mx, miss } = moLp(store, K, g0, g1);
+      if (miss > 0) throw new Error('مخرجات الموديل ناقصة في المدى ده');
+      const r = moFA(lp, mx, g1 - g0, K, job.segs, tok, blank, delim);
+      if (!r) { if (!job.solid) { mark(ids, 'un'); return; } throw new Error('النص مايدخلش في المدى ده'); }
+      ids.forEach(k => {
+        const w = Wd[k], x = r.words.get(k);
+        if (!x) { w.st = 'un'; return; }
+        w.s = (g0 + x.f0) * MO.FD; w.e = (g0 + x.f1 + 1) * MO.FD; w.conf = x.conf; w.nf = x.nf;
+        // مش مقروءة: ثقة واطية، أو مدة قصيرة جداً (أقل من حروفها) بثقة مش عالية، أو جزء مالوش أي تطابق وثقته مش كويسة
+        const short = x.nf <= w.tok.length && x.f1 - x.f0 + 1 <= w.tok.length + 1;
+        // كلمة اتلقت بثقة في النص التقريبي (دليل إنها اتقرت) ⇒ حد أوسع قبل ما نقول إنها مش مقروءة
+        const un = !job.solid ? (x.conf < MO_UN.CU || (short && x.conf < MO_UN.CS)) : w.solid && !w.nosolid ? (x.conf < MO_UN.CW || (short && x.conf < MO_UN.CWS)) : (x.conf < MO_UN.C || (short && x.conf < MO_UN.CS));
+        w.st = un ? 'un' : 'ok';
+      });
+      // جزء مالوش أي تطابق في النص التقريبي: لو أغلب كلماته طلعت مش مقروءة ⇒ الكام كلمة «المقروءة» فيه صدفة ⇒ كله مش مقروء
+      if (!job.solid) job.segs.forEach(ws => { const okN = ws.filter(k => Wd[k].st === 'ok').length; if (okN && okN < MO_UN.ISO * ws.length) ws.forEach(k => { if (Wd[k].st === 'ok') Wd[k].st = 'un'; }); });
+    } catch (e) {
+      if (e && e.message === '__STOP__') throw e;
+      const why = String(e && e.message || e), at = (f0 * MO.FD).toFixed(1) + '–' + (f1 * MO.FD).toFixed(1) + 'ث';
+      if (depth < 3 && ids.length >= 2) {
+        stat.retried++;
+        ctx.log('↻ ' + label + ' (' + at + '): إعادة محاولة على جزئين أقصر — السبب: ' + why, 'err');
+        for (const h of moSplitJob(job, Wd, f0, f1)) await run(h, depth + 1, label);
+        return;
+      }
+      stat.fbSeg++;
+      ctx.log('⚠️ ' + label + ' (' + at + '): كل المحاولات فشلت (' + why + ') — كلماته (' + ids.length + ') اتوزّعت على مداه بطريقة «الأضمن»', 'err');
+      moEven(Wd, ids, (job.b0 != null ? job.b0 : f0) * MO.FD, (job.b1 != null ? job.b1 : f1) * MO.FD);
+    }
+  }
+  for (let q = 0; q < plan.jobs.length; q++) {
+    const J = plan.jobs[q], w0 = J.segs[0][0], line = Wd[w0].line;
+    await run(J, 0, 'الجزء ' + (q + 1) + ' (سطر ' + (line + 1) + ')');
+    if (q % 40 === 39) { if (ctx.progJobs) ctx.progJobs(q + 1, plan.jobs.length); await ctx.yieldUI(); }
+  }
+  Wd.forEach(w => { stat[w.st === 'ok' ? 'ok' : w.st === 'fb' ? 'fb' : 'un']++; });
+  return stat;
+}
+// أكبر جزء متصل من [f0,f1) من غير إطارات ناقصة (ولازم يحتوي [c0,c1) لو محدد) — أو null
+function moTrimMiss(store, f0, f1, c0, c1) {
+  let best = null, a = -1;
+  for (let f = f0; f <= f1; f++) {
+    let bad = f === f1;
+    if (!bad) { const wi = Math.floor(f / MO.CORE), row = store.get(wi), o = f - wi * MO.CORE; bad = !row || o >= row.am.length || row.am[o] === MO.MISS; }
+    if (!bad) { if (a < 0) a = f; continue; }
+    if (a >= 0) { const r = [a, f]; if (c0 != null ? (r[0] <= c0 && r[1] >= Math.min(c1, f1)) : (!best || r[1] - r[0] > best[1] - best[0])) best = r; a = -1; }
+  }
+  if (!best || best[1] - best[0] < 2) return null;
+  if (c0 == null && best[1] - best[0] < 0.5 * (f1 - f0)) return null;
+  return best;
+}
+// تقسيم مهمة لنصين: على حدود السطور لو فيه أكتر من سطر، وإلا نص الكلمات. المدى بيتقسم عند مكان المطابقة الواثقة لو موجودة، وإلا بالتناسب
+function moSplitJob(job, Wd, f0, f1) {
+  let A, B;
+  if (job.segs.length >= 2) { const h = job.segs.length >> 1; A = job.segs.slice(0, h); B = job.segs.slice(h); }
+  else { const ids = job.segs[0], h = ids.length >> 1; A = [ids.slice(0, h)]; B = [ids.slice(h)]; }
+  const ch = s => s.flat().reduce((x, k) => x + Math.max(1, Wd[k].nS || 1), 0);
+  const la = A.flat(), lb = B.flat(), sa = la.filter(k => Wd[k].solid), sb = lb.filter(k => Wd[k].solid);
+  let mid = f0 + (f1 - f0) * ch(A) / Math.max(1, ch(A) + ch(B));
+  if (sa.length && sb.length) mid = (Wd[sa[sa.length - 1]].af1 + Wd[sb[0]].af0) / 2;
+  else if (sb.length) mid = Math.min(mid, Wd[sb[0]].af0); else if (sa.length) mid = Math.max(mid, Wd[sa[sa.length - 1]].af1);
+  mid = Math.max(f0, Math.min(f1, Math.round(mid)));
+  const pad = 40, b0 = job.b0 != null ? job.b0 : f0, b1 = job.b1 != null ? job.b1 : f1, bm = Math.max(b0, Math.min(b1, mid));
+  const core = (L, on) => on ? { c0: Math.min(...L.map(k => Wd[k].af0)), c1: Math.max(...L.map(k => Wd[k].af1)) } : {};
+  return [Object.assign({ segs: A, f0, f1: Math.min(f1, mid + pad), solid: job.solid && sa.length > 0, b0, b1: bm }, core(sa, job.solid && sa.length > 0)),
+    Object.assign({ segs: B, f0: Math.max(f0, mid - pad), f1, solid: job.solid && sb.length > 0, b0: bm, b1 }, core(sb, job.solid && sb.length > 0))];
+}
+/* الوضع كله من الأول للآخر (من غير واجهة): toks = كلمات نصك بالترتيب [{w, ls}] ⇒ بيكتب s/e لكل كلمة (وsep للفواصل).
+   be = محرّك MMS (أو null لو ماقدرش يشتغل خالص ⇒ توزيع احتياطي كامل). pick = 'safe' (الأضمن) أو 'fast' (الأسرع) للكلمات اللي ماتقرتش */
+async function moAlignAll(toks, src, be, pick, ctx) {
+  const tm = {}, T0 = Date.now(); let tS = Date.now();
+  const NM = ctx.name || 'MMS'; // اسم الموديل في الرسايل بس (الافتراضي MMS = نفس الرسايل القديمة بالظبط)
+  const lap = name => { const d = (Date.now() - tS) / 1000; tm[name] = d; ctx.log('⏱ ' + name + ': ' + d.toFixed(1) + ' ث', 'info'); tS = Date.now(); };
+  const T = toks;
+  T.forEach(t => { t.k = nk(t.w); t.sep = 0; t.st = null; });
+  T.forEach((t, k) => { if (t.ls && !t.k) { for (let q = k + 1; q < T.length && !T[q].ls; q++) if (T[q].k) { T[q].ls = true; break; } } });
+  const C = T.filter(t => t.k); let line = -1;
+  C.forEach(t => { if (t.ls || line < 0) line++; t.line = line; });
+  const isLast = C.map((t, k) => k + 1 >= C.length || C[k + 1].ls);
+  C.forEach((t, k) => { let x = []; try { x = !be ? [] : be.kind === 'mms' ? moTokens(be.vocab, t.w) : be.tokens(t.w, !!t.ls, isLast[k]); } catch (e) { x = []; } t.tok = x || []; });
+  let K = 0, nF = 0, store = ctx.store, plan = null, stat = null;
+  if (be && C.length && !C.some(t => t.tok.length)) { ctx.log('⚠️ حروف نصك مش موجودة في قاموس الموديل ده — النص هيتوزّع بالطريقة الاحتياطية', 'err'); be = null; }
+  if (src.ensure && src.len == null && !be) await src.ensure(Infinity);
+  // 1) مخرجات الموديل للصوت كله (مرة واحدة)
+  if (be) {
+    try {
+      const p = await be.run(new Float32Array(16000)); K = p.K;
+      if (!(K > 1 && K < 255)) throw new Error('حجم مخرجات الموديل غريب (' + K + ')');
+      ctx.onK && await ctx.onK(K);
+      const em = await moEmissions(src, be, K, be.blank, ctx); nF = em.nF;
+      lap('حساب مخرجات ' + NM + ' للصوت كله (' + em.done + ' نافذة اتحسبت' + (em.cached ? '، ' + em.cached + ' من الحفظ' : '') + ')');
+      // 2) الفك الجشع ⇒ نص تقريبي بأزمنته
+      const inv = []; Object.keys(be.vocab).forEach(c => { inv[be.vocab[c]] = c; });
+      const keep = inv.map((c, i) => i !== be.blank && i !== be.delim && typeof c === 'string' && c.length === 1 && /[\p{L}']/u.test(c));
+      const G = moGreedy(em.AM, nF, be.blank, keep);
+      lap('الفك الجشع (' + G.tok.length + ' حرف)');
+      // 3) مطابقة النص التقريبي مع نصك
+      await ctx.stage(NM + ': مطابقة نصك على الصوت...');
+      const latin = be.kind === 'mms';
+      const lc = moLocate(C, inv, latin, G);
+      ctx.log('🎯 المطابقة التقريبية: ' + lc.solid + ' من ' + C.length + ' كلمة اتلقت في الصوت', 'ok');
+      plan = moPlan(C, nF);
+      lap('المطابقة ونقاط الارتكاز (' + plan.jobs.length + ' جزء)');
+    } catch (e) {
+      if (e && e.message === '__STOP__') throw e;
+      ctx.log('⚠️ ' + NM + ' ماقدرش يكمّل (' + (e && e.message || e) + ') — كل النص هيتوزّع بالطريقة الاحتياطية', 'err');
+      be = null; plan = null;
+    }
+  }
+  if (src.ensure && src.len == null) await src.ensure(Infinity);
+  const endAll = (src.len || 0) / MO.SR;
+  if (!nF) nF = moNF(src.len || 0);
+  // 4) المحاذاة الدقيقة لكل جزء على مداه
+  if (be && plan) {
+    await ctx.stage(NM + ': المحاذاة الدقيقة...');
+    try {
+      stat = await moRunJobs(plan, C, store, K, be.blank, be.delim, ctx);
+      // جزء اتعامل كـ«واثق» وطلع أغلبه مش مقروء ⇒ المطابقة التقريبية كانت صدفة وممكن تكون ضيّقت مدى جيرانه ⇒ نعيد الخطة من غيره (مرة واحدة)
+      const sp = plan.jobs.filter(j => j.solid).map(j => j.segs[0]).filter(ids => ids.filter(k => C[k].st === 'un').length >= 0.5 * ids.length && ids.filter(k => C[k].solid).length < 0.6 * ids.length);
+      if (sp.length) {
+        sp.forEach(ids => ids.forEach(k => { C[k].nosolid = 1; }));
+        ctx.log('↻ ' + sp.length + ' جزء اتلقى في الصوت بالصدفة وطلع مش مقروء — بيعيد تحديد المدى لجيرانه', 'info');
+        C.forEach(t => { t.st = null; });
+        plan = moPlan(C, nF); stat = await moRunJobs(plan, C, store, K, be.blank, be.delim, ctx);
+      }
+    }
+    catch (e) { if (e && e.message === '__STOP__') throw e; ctx.log('⚠️ المحاذاة الدقيقة وقفت بخطأ (' + (e && e.message || e) + ') — الباقي هيتوزّع بالطريقة الاحتياطية', 'err'); stat = null; }
+    lap('المحاذاة الدقيقة');
+  }
+  if (!stat) {
+    // مفيش محرّك/خطأ عام ⇒ كل سطر ياخد نصيبه من الصوت بالتناسب مع طوله، وكلماته تتقسم عليه بالتساوي («الأضمن»)
+    const segs = []; let cur = []; C.forEach((t, k) => { if (t.ls && cur.length) { segs.push(cur); cur = []; } cur.push(k); }); if (cur.length) segs.push(cur);
+    const ch = ids => ids.reduce((x, k) => x + Math.max(1, C[k].k.length), 0), tot = segs.reduce((x, s) => x + ch(s), 0) || 1; let acc = 0;
+    segs.forEach(ids => { if (C[ids[0]].st) { acc += ch(ids); return; } const a = endAll * acc / tot; acc += ch(ids); moEven(C, ids, a, endAll * acc / tot); });
+    C.forEach(t => { if (!t.st) t.st = 'fb'; });
+    ctx.log('⚠️ توزيع احتياطي («الأضمن») لـ ' + segs.length + ' سطر على مدة الصوت كلها', 'err');
+  }
+  // «الاتنين مع بعض»: كل موديل بيرجّع نتيجته الخام هنا (قبل التثبيت والكلمات غير المقروءة) وبعدين بيتقارنوا
+  if (ctx.raw) return { T, C, endAll, stat, ok: !!stat };
+  return moFinish(T, C, pick, endAll, ctx, T0, lap, tm);
+}
+/* الخطوات الأخيرة (مشتركة بين موديل واحد و«الاتنين مع بعض»): تثبيت بداية الأبيات، الكلمات غير المقروءة، الترتيب، الفواصل */
+async function moFinish(T, C, pick, endAll, ctx, T0, lap, tm) {
+  const NM = ctx.name || 'MMS';
+  // 5) تثبيت بداية الأبيات المقروءة على أول صوت فيها (نفس خطوة الأوضاع التانية)
+  if (ctx.snap) { try { const R = C.filter(t => t.st === 'ok'); const n = await ctx.snap(R); if (n) ctx.log('📍 اتثبتت بداية ' + n + ' بيت على أول صوت فيه بالظبط', 'ok'); } catch (e) { if (e && e.message === '__STOP__') throw e; ctx.log('⚠️ تثبيت بداية الأبيات اتعدّى: ' + e.message, 'err'); } }
+  // 6) الكلمات اللي ماتقرتش + بدايات غير متناقصة + الفواصل
+  const nUn = C.filter(t => t.st === 'un').length;
+  moPlaceUnread(C, pick, endAll);
+  moMonotonic(C);
+  let nx = C.length ? C[0].s : 0; nx = endAll;
+  for (let k = T.length - 1; k >= 0; k--) { const t = T[k]; if (t.k) nx = t.s; else { t.s = nx; t.e = nx; t.sep = 1; } }
+  lap('الكلمات غير المقروءة والترتيب');
+  const nFb = C.filter(t => t.st === 'fb').length, nOk = C.filter(t => t.st === 'ok').length;
+  ctx.log('✅ ' + NM + ' فقط: ' + nOk + ' كلمة مقروءة، ' + nUn + ' مش مقروءة (' + (pick === 'fast' ? 'الأسرع: من غير وقت' : 'الأضمن: السكون اتقسم عليها') + ')' + (nFb ? '، ' + nFb + ' بالتوزيع الاحتياطي' : '') + ' — الوقت الكلي ' + ((Date.now() - T0) / 1000).toFixed(1) + ' ث', 'ok');
+  return { ok: nOk, un: nUn, fb: nFb, total: C.length, endAll, tm };
+}
+/* «الاتنين مع بعض»: كل موديل بيشتغل لوحده بنفس خطوات «MMS فقط» بالظبط (واحد ورا التاني — موديل واحد بس في الذاكرة)،
+   وبعدين النتيجتين بيتقارنوا كلمة كلمة:
+   • الاتنين سمعوها ونفس المكان (فرق البداية ≤ 0.06ث = 3 إطارات) ⇒ المتوسط
+   • الاتنين سمعوها في مكانين مختلفين ⇒ اللي مكانه متسق مع الكلمات اللي حواليها، ولو الاتنين متسقين ⇒ الأعلى ثقة
+   • واحد بس سمعها ⇒ نتيجته
+   • الاتنين قالوا مش مقروءة (أو واحد قال مش مقروءة والتاني فشل) ⇒ مش مقروءة (وتتعامل بـ«الأضمن/أسرع جداً» زي ما هي)
+   لو موديل منهم فشل خالص ⇒ نتيجة التاني لوحده. لو الاتنين فشلوا ⇒ نفس التوزيع الاحتياطي بتاع «MMS فقط». */
+const MO_BOTH = { TOL: 0.06 };
+function moMerge(A, B) {
+  const n = A.length, out = new Array(n), dis = [], st = { avg: 0, onlyA: 0, onlyB: 0, disA: 0, disB: 0, un: 0, fb: 0 };
+  for (let k = 0; k < n; k++) {
+    const a = A[k], b = B[k], aok = a.st === 'ok', bok = b.st === 'ok';
+    if (aok && bok) {
+      if (Math.abs(a.s - b.s) <= MO_BOTH.TOL) { const s = (a.s + b.s) / 2; out[k] = { st: 'ok', s, e: Math.max(s, (a.e + b.e) / 2), conf: Math.max(a.conf, b.conf) }; st.avg++; }
+      else { out[k] = null; dis.push(k); }
+    } else if (aok) { out[k] = { st: 'ok', s: a.s, e: a.e, conf: a.conf }; st.onlyA++; }
+    else if (bok) { out[k] = { st: 'ok', s: b.s, e: b.e, conf: b.conf }; st.onlyB++; }
+    else if (a.st === 'un' || b.st === 'un') { out[k] = { st: 'un', s: a.s, e: a.e }; st.un++; }
+    else { out[k] = { st: 'fb', s: a.s, e: a.e }; st.fb++; }
+  }
+  // الخلافات: من الأول للآخر — الكلمة اللي قبلها اتحسمت، واللي بعدها = أقرب كلمة متحسمة (مقروءة)
+  const nextOk = new Float64Array(n + 1).fill(Infinity);
+  for (let k = n - 1; k >= 0; k--) nextOk[k] = out[k] && out[k].st === 'ok' ? out[k].s : nextOk[k + 1];
+  let prevS = -Infinity, di = 0;
+  for (let k = 0; k < n; k++) {
+    if (out[k] === null) {
+      const a = A[k], b = B[k], nx = nextOk[k + 1];
+      const fa = a.s >= prevS - 1e-9 && a.s <= nx + 1e-9, fbb = b.s >= prevS - 1e-9 && b.s <= nx + 1e-9;
+      const useB = fbb && !fa ? true : fa && !fbb ? false : (Number.isFinite(b.conf) ? b.conf : -99) > (Number.isFinite(a.conf) ? a.conf : -99);
+      const w = useB ? b : a; out[k] = { st: 'ok', s: w.s, e: w.e, conf: w.conf, dis: 1 }; useB ? st.disB++ : st.disA++; di++;
+    }
+    if (out[k].st === 'ok') prevS = out[k].s;
+  }
+  st.dis = di;
+  return { out, st, disIdx: dis };
+}
+async function moAlignBoth(toks, mkSrc, models, pick, ctx) {
+  const tm = {}, T0 = Date.now(); let tS = Date.now();
+  const lap = name => { const d = (Date.now() - tS) / 1000; tm[name] = d; ctx.log('⏱ ' + name + ': ' + d.toFixed(1) + ' ث', 'info'); tS = Date.now(); };
+  const runs = [], kinds = new Set();
+  for (let i = 0; i < models.length; i++) {
+    ctx.checkStop();
+    if (ctx.pass) ctx.pass(i, models.length);
+    const H = { be: null };
+    try { H.be = await ctx.loadBe(models[i]); }
+    catch (e) { if (e && e.message === '__STOP__') throw e; ctx.log('⚠️ الموديل ' + (i + 1) + ' ماتحمّلش (' + (e && e.message || e) + ') — هيكمّل بالتاني', 'err'); H.be = null; }
+    if (!H.be) continue;
+    if (kinds.has(H.be.kind)) { ctx.log('ℹ️ الموديل التاني طلع نفس الأول (' + H.be.kind + ') على الجهاز ده — مش هيتعاد، والنتيجة من موديل واحد', 'info'); try { if (H.be.done) await H.be.done(); } catch (e) {} continue; }
+    const kind = H.be.kind; kinds.add(kind);
+    const name = MO_NAMES[kind] || kind;
+    ctx.log('🔹 الموديل ' + (i + 1) + ' من ' + models.length + ': ' + name, 'info');
+    const TT = toks.map(t => ({ w: t.w, ls: t.ls }));
+    let r = null;
+    try {
+      const c2 = Object.assign({}, ctx, { name, raw: true, snap: null, store: ctx.storeFor(kind),
+        reload: async () => { try { if (H.be && H.be.done) await H.be.done(); } catch (e) {} const nb = await ctx.loadBe(models[i]); if (nb.kind !== kind) throw new Error('الموديل اللي اتحمّل مختلف'); H.be = nb; return nb; } });
+      r = await moAlignAll(TT, mkSrc(), H.be, pick, c2);
+    } catch (e) { if (e && e.message === '__STOP__') throw e; ctx.log('⚠️ ' + name + ' وقف بخطأ (' + (e && e.message || e) + ') — هيتستخدم الموديل التاني', 'err'); r = null; }
+    finally { try { if (H.be && H.be.done) await H.be.done(); } catch (e) {} if (ctx.passDone) try { ctx.passDone(kind); } catch (e) {} }
+    if (r) runs.push({ name, kind, T: TT, r });
+    lap('الموديل ' + name);
+  }
+  if (ctx.pass) ctx.pass(models.length - 1, models.length, true);
+  if (!runs.length) { ctx.log('⚠️ ولا موديل اشتغل — هيطلع الملف بالتوزيع الاحتياطي', 'err'); return moAlignAll(toks, mkSrc(), null, pick, Object.assign({}, ctx, { snap: null })); }
+  // نقل النتيجة لكلمات النص الأصلية (نفس الترتيب بالظبط)
+  const R0 = runs[0];
+  toks.forEach((t, k) => { const x = R0.T[k]; t.k = x.k; t.ls = x.ls; t.line = x.line; t.sep = 0; t.st = x.st; t.s = x.s; t.e = x.e; t.conf = x.conf; });
+  const C = toks.filter(t => t.k);
+  const endAll = R0.r.endAll;
+  let name = R0.name;
+  if (runs.length >= 2) {
+    const R1 = runs[1], A = R0.T.filter(t => t.k), B = R1.T.filter(t => t.k);
+    if (A.length !== C.length || B.length !== C.length) throw new Error('عدد الكلمات مختلف بين الموديلين');
+    const M = moMerge(A, B);
+    C.forEach((t, k) => { const o = M.out[k]; t.st = o.st; t.s = o.s; t.e = o.e; t.conf = o.conf; });
+    const m = M.st;
+    ctx.log('🤝 المقارنة: ' + m.avg + ' كلمة الموديلين متفقين عليها (اتاخد المتوسط)، ' + m.onlyA + ' سمعها ' + R0.name + ' بس، ' + m.onlyB + ' سمعها ' + R1.name + ' بس، ' + m.dis + ' اختلفوا فيها (' + R0.name + ': ' + m.disA + '، ' + R1.name + ': ' + m.disB + ')', 'ok');
+    if (M.disIdx.length) {
+      const L = [...new Set(M.disIdx.map(k => C[k].line + 1))];
+      ctx.log('🔎 السطور اللي فيها خلاف: ' + L.slice(0, 30).join('، ') + (L.length > 30 ? ' … (+' + (L.length - 30) + ')' : ''), 'info');
+    }
+    name = R0.name + ' + ' + R1.name;
+  }
+  return moFinish(toks, C, pick, endAll, Object.assign({}, ctx, { name }), T0, lap, tm);
+}
+const MO_NAMES = { mms: 'MMS', ar: 'العربي الكبير', light: 'العربي الخفيف' };
+
+/* ═══ المسح الشامل (17.2) ═══
+   يسمع النموذج العربي الصوت كله مرة واحدة، ثم يقارن كل بيت حرفاً حرفاً بما يُسمع فعلاً:
+   • حرف أو كلمة في النص لا تُسمع في الصوت (أو يُسمع مكانها حرف آخر) ⇒ خطأ في النص أو في القراءة
+   • كلام في الصوت ليس في النص (قبل البيت أو داخله) ⇒ يُعرض ما سُمع
+   • توقيت كلمة مُزاح عن مكانها الحقيقي ⇒ خطأ في المحاذاة
+   الأرقام مضبوطة على تلاوات حقيقية: النص الصحيح لا يُبلَّغ عنه. */
+const SC = {
+  WORD_AVG: -8.5,      // متوسط حروف الكلمة (3 حروف فأكثر) أقل من هذا ⇒ الكلمة غير مسموعة (أسوأ كلمة صحيحة في الاختبار: ‎-6.2، والكلمة غير الموجودة: ‎-10 فأقل)
+  WORD_AVG2: -10.5,    // الكلمة القصيرة (حرفان أو حرف)
+  WORD_SWAP: { pk: -6, av: -2, k: 2, frac: 0.4, min: 3 }, // كلمة مكتوبة بدل كلمة أخرى (على 757 كلمة صحيحة: لا بلاغ إضافي؛ الكشف 74% ⇒ 87%)
+  EXTRA_P: -0.7,       // إطار «كلام» واضح خارج النص
+  EXTRA_MIN: 4,        // أقل عدد حروف متتالية تُعدّ كلاماً زائداً
+  EXTRA_IN_S: 0.4,     // وأقل مدة (ث) داخل البيت
+  EXTRA_EDGE_S: 0.6,   // وقبل البيت أو بعده
+  GAP: 15,             // فاصل (إطارات) يقطع الكلام الزائد إلى قطع
+  SHIFT: 0.6,          // فرق التوقيت (ث): كلمتان على الأقل بهذا الفرق، أو كلمة واحدة بفرق SHIFT1
+  SHIFT1: 1.0,
+  PEN_IN: 1.5,         // تكلفة الكلام الزائد داخل البيت لكل إطار (حتى لا يبتلع حروف النص)
+  PEN_EDGE: 0.3,       // تكلفة صغيرة للكلام خارج البيت (قبله/بعده) لكل إطار
+  // حدود الحكم على الحرف (لوغاريتم الاحتمال). STRICT: ما هو مؤكد فقط (صفر بلاغات خاطئة على تلاوات صحيحة)، HIGH: حساسية أعلى
+  STRICT: { m: 12.5, av: -0.5, nonePk: -99, noneAv: -6, simPk: -15, simAv: -0.2, endPk: -15, endM: 14 },
+  HIGH: { m: 9, av: -1, nonePk: -13, noneAv: -5, simPk: -13, simAv: -0.5, endPk: -13, endM: 11 }
+};
+
+/* محاذاة إجبارية على مستوى الحرف. الحالة «الفارغة» تبتلع أيضاً علامات التشكيل والتطويل وفاصل الكلمات (هذا النموذج يُخرجها)،
+   وحالة «كلام غريب» قبل البيت وبعده وبين كل كلمتين (بتكلفة صغيرة لكل إطار حتى لا تبتلع كلام البيت نفسه).
+   seq: [{t, w, j}] حروف فقط. ترجع لكل إطار: 1 قبل البيت، 2 بين كلمتين، 3 بعد البيت، 10 حرف، 11 فراغ */
+function scanFA(lp, mx, T, K, seq, blankSet) {
+  const kind = [], sym = [], pos = [], preds = [], star = [];
+  const add = (k, e, p, st) => { kind.push(k); sym.push(e); pos.push(p); star.push(st || 0); preds.push(null); return kind.length - 1; };
+  const G0 = add(2, -1, -1, 1); preds[G0] = [G0];
+  const L = 2 * seq.length + 1, base = kind.length;
+  for (let s = 0; s < L; s++) add(s & 1 ? 1 : 0, s & 1 ? seq[s >> 1].t : -1, s & 1 ? (s >> 1) : -1);
+  for (let s = 0; s < L; s++) {
+    const p = [base + s]; if (s >= 1) p.push(base + s - 1);
+    if ((s & 1) && s >= 2 && seq[s >> 1].t !== seq[(s >> 1) - 1].t) p.push(base + s - 2);
+    if (s <= 1) p.push(G0);
+    preds[base + s] = p;
+  }
+  for (let q = 0; q + 1 < seq.length; q++) if (seq[q + 1].w !== seq[q].w) {
+    const sl = base + 2 * q + 1, sb = sl + 1; // آخر حرف في الكلمة والفراغ بعده
+    const S = add(2, -1, -1, 2); preds[S] = [S, sl, sb];
+    preds[sb].push(S); preds[sb + 1].push(S); // إلى الفراغ قبل الكلمة التالية أو أول حرف فيها (لا تخطّي لأي حرف)
+  }
+  const G1 = add(2, -1, -1, 3); preds[G1] = [G1, base + L - 1, base + L - 2];
+  const S = kind.length, NEG = -1e30;
+  const bl = new Float32Array(T);
+  for (let t = 0; t < T; t++) { let m = -1e9; for (const k of blankSet) { const v = lp[t * K + k]; if (v > m) m = v; } bl[t] = m; }
+  const pS = new Int32Array(S + 1); let tot = 0; for (let s = 0; s < S; s++) { pS[s] = tot; tot += preds[s].length; } pS[S] = tot;
+  const pL = new Int32Array(tot); for (let s = 0, o = 0; s < S; s++) for (const x of preds[s]) pL[o++] = x;
+  const bp = new Int32Array(T * S); let prev = new Float64Array(S).fill(NEG), cur = new Float64Array(S);
+  const em = (s, t) => kind[s] === 2 ? mx[t] - (star[s] === 2 ? SC.PEN_IN : SC.PEN_EDGE) : kind[s] === 0 ? bl[t] : lp[t * K + sym[s]];
+  prev[G0] = em(G0, 0); prev[base] = em(base, 0); prev[base + 1] = em(base + 1, 0);
+  for (let t = 1; t < T; t++) {
+    const row = t * S;
+    for (let s = 0; s < S; s++) {
+      let b = NEG, a = -1;
+      for (let o = pS[s]; o < pS[s + 1]; o++) { const p = pL[o]; if (prev[p] > b) { b = prev[p]; a = p; } }
+      cur[s] = a < 0 ? NEG : b + em(s, t); bp[row + s] = a;
+    }
+    const x = prev; prev = cur; cur = x;
+  }
+  let s = -1, bv = NEG / 2; for (const e of [G1, base + L - 1, base + L - 2]) if (prev[e] > bv) { bv = prev[e]; s = e; }
+  if (s < 0) return null;
+  const path = new Int32Array(T), tokAt = new Int32Array(T);
+  for (let t = T - 1; t >= 0 && s >= 0; t--) { path[t] = star[s] || (kind[s] === 1 ? 10 : 11); tokAt[t] = pos[s]; s = t ? bp[t * S + s] : -1; }
+  return { path, tokAt };
+}
+
+
+/* كيف يُنطق الحرف في سياقه؟ 0 عادي، 1 قد يختفي أو يتغير بقاعدة نطق (لا يُحكم عليه)، 2 حرف المد في آخر الكلمة (حكم أشد)
+   القواعد: همزة الوصل، اللام الشمسية، النون الساكنة والتنوين (إدغام/إقلاب/إخفاء)، الحرف المكرر (شدة/إدغام)، ألف واو الجماعة */
+const SC_SUN = 'تثدذرزسشصضطظلن', SC_NUN_KEEP = 'ءأإآؤئهعحغخ';
+const SC_GROUPS = ['ثسص', 'ذزدظض', 'طت', 'قك', 'حه', 'عءأإآؤئ', 'اأإآىءئ', 'يئى', 'وؤ', 'هة', 'تة'];
+const scSim = (a, b) => SC_GROUPS.some(g => g.includes(a) && g.includes(b));
+function scClass(seq, q, iv, wordStr) {
+  const x = seq[q], c = iv[x.t], prev = q > 0 ? seq[q - 1] : null, next = q + 1 < seq.length ? seq[q + 1] : null;
+  const letters = [...String(wordStr).replace(/[\u064B-\u065F\u0670\u0640]/g, '')];
+  const j = x.j, n = letters.length;
+  // حرف مكرر (اللام في «للذين»، الشدة المكتوبة حرفين، أو آخر كلمة = أول التالية)
+  if (prev && prev.t === x.t) return 1;
+
+  // همزة الوصل وألف «ال» (ليست أول البيت)
+  if (c === 'ا' && j === 0 && x.w > 0) return 1;
+  if (c === 'ا' && j === 1 && 'وفبكل'.includes(letters[0]) && letters[2] === 'ل') return 1;
+  // اللام الشمسية
+  if (c === 'ل') {
+    const pre = letters.slice(0, j).join('');
+    if ((pre === 'ا' || pre === 'وا' || pre === 'فا' || pre === 'با' || pre === 'كا' || pre === 'ل' || pre === 'لل') && SC_SUN.includes(letters[j + 1] || '')) return 1;
+  }
+  // النون الساكنة في آخر الكلمة أو قبل الباء
+  if (c === 'ن') {
+    if (j === n - 1 && next && next.w !== x.w) { const nn = iv[next.t]; if (!SC_NUN_KEEP.includes(nn)) return 1; }
+    if (letters[j + 1] === 'ب') return 1;
+  }
+  // الميم الساكنة قبل الباء/الميم (إخفاء/إدغام شفوي)
+  if (c === 'م' && j === n - 1 && next && next.w !== x.w) { const nn = iv[next.t]; if (nn === 'ب' || nn === 'م') return 1; }
+  // ألف واو الجماعة / ألف التنوين / حروف المد في آخر الكلمة
+  if (j === n - 1 && c === 'ا' && letters[j - 1] === 'و') return 1;
+  if (j === n - 1 && 'اوىي'.includes(c)) return 2;
+  return 0;
+}
+
+function scanIv(V) { const iv = {}; for (const k in V) iv[V[k]] = k; return iv; }
+
+/* بيت واحد: lp/mx للنافذة، الكلمات، وقت بداية النافذة بالإطارات. يرجع المشاكل */
+function scanVerse(lp, mx, T, K, words, tok, blank, delim, iv, opt) {
+  const seq = [];
+  words.forEach((w, wi) => { const tk = tok[wi]; if (!tk || !tk.length) return; tk.forEach((t, j) => seq.push({ t, w: wi, j })); });
+  if (!seq.length) return { issues: [], wf: [] };
+  const blankSet = [blank]; for (let k = 0; k < K; k++) if (k !== blank && (k === delim || (iv[k] && /^[\u064B-\u0652\u0640\-]$/.test(iv[k])))) blankSet.push(k);
+  const fa = scanFA(lp, mx, T, K, seq, blankSet);
+  if (!fa) return { issues: [{ type: 'fail' }], wf: [] };
+  const { path, tokAt } = fa;
+  // إطارات كل حرف
+  const fr = seq.map(() => [1e9, -1]);
+  for (let t = 0; t < T; t++) if (path[t] === 10) { const q = tokAt[t]; if (t < fr[q][0]) fr[q][0] = t; if (t > fr[q][1]) fr[q][1] = t; }
+  const issues = [], wf = words.map(() => null);
+  const isLetter = k => k !== blank && k !== delim && iv[k] && iv[k].length === 1 && /[\u0621-\u064A]/.test(iv[k]);
+  // حروف/كلمات غير مسموعة
+  const wStats = words.map(() => ({ sum: 0, n: 0, bad: [], L: [] }));
+  seq.forEach((x, q) => {
+    if (x.w < 0) return;
+    const [a, b] = fr[q]; if (b < 0) return;
+    const r = wf[x.w] || (wf[x.w] = [a, b]); if (a < r[0]) r[0] = a; if (b > r[1]) r[1] = b;
+    let pk = -1e9; for (let f = Math.max(0, a - 1); f <= Math.min(T - 1, b + 1); f++) pk = Math.max(pk, lp[f * K + x.t]);
+    const st = wStats[x.w];
+    const cls = scClass(seq, q, iv, words[x.w]);
+    if (cls !== 1) { st.sum += pk; st.n++; }
+    if (opt.dbg) { let ak = -1, av = -1e9;
+      for (let f = Math.max(0, a - 2); f <= Math.min(T - 1, b + 2); f++) for (let k = 0; k < K; k++) if (k !== x.t && isLetter(k) && lp[f * K + k] > av) { av = lp[f * K + k]; ak = k; }
+      opt.dbg.push({ cls, sim: ak >= 0 && scSim(iv[x.t], iv[ak]), w: words[x.w], wi: x.w, j: x.j, t: iv[x.t], prev: q > 0 ? iv[seq[q - 1].t] : '', next: q + 1 < seq.length ? iv[seq[q + 1].t] : '', pk, alt: iv[ak], av, nfr: b - a + 1 }); }
+    // القرار: الحرف المكتوب غير مسموع ويُسمع مكانه حرف آخر بوضوح (أو لا يُسمع شيء إطلاقاً)
+    let ak = -1, av = -1e9;
+    for (let f = Math.max(0, a - 2); f <= Math.min(T - 1, b + 2); f++) for (let k = 0; k < K; k++) if (k !== x.t && isLetter(k) && lp[f * K + k] > av) { av = lp[f * K + k]; ak = k; }
+    const sim = ak >= 0 && scSim(iv[x.t], iv[ak]), m = av - pk, P = opt.high ? SC.HIGH : SC.STRICT;
+    let lvl = 0;
+    if (cls !== 1) {
+      if (sim) lvl = pk < P.simPk && av > P.simAv ? 1 : 0;
+      else if (cls === 2) lvl = pk < P.endPk && m > P.endM ? 1 : 0;
+      else lvl = (m >= P.m && av > P.av) || (pk < P.nonePk && av < P.noneAv) ? 1 : 0;
+    }
+    if (lvl) st.bad.push({ j: x.j, ch: iv[x.t], pk, heard: av > -1.5 ? iv[ak] : null });
+    if (cls === 0) st.L.push({ pk, av, sim });
+  });
+  // كلمة كاملة غير مسموعة (في النص وليست في الصوت، أو كلمة مختلفة تماماً)
+  wStats.forEach((st, wi) => {
+    if (!st.n) return;
+    const avg = st.sum / st.n;
+    // أو: حرفان فأكثر (وأكثر من 40% من حروفها الأساسية) لا يُسمعان ويُسمع مكانهما غيرهما ⇒ الكلمة مختلفة
+    const W = SC.WORD_SWAP, nb = st.L.filter(x => !x.sim && x.pk < W.pk && x.av > W.av).length;
+    const swapped = st.L.length >= W.min && nb >= W.k && nb >= W.frac * st.L.length;
+    if ((st.n >= 3 && avg < SC.WORD_AVG) || (st.n <= 2 && avg < SC.WORD_AVG2) || swapped) issues.push({ type: 'word', w: wi, avg });
+    else st.bad.forEach(b => issues.push({ type: 'letter', w: wi, j: b.j, ch: b.ch, heard: b.heard, pk: b.pk }));
+  });
+  // كلام زائد: إطارات «نجمة» عليها حرف واضح
+  const runs = []; let cur = null, lastF = -99;
+  for (let t = 0; t < T; t++) {
+    const p = path[t]; if (!(p === 1 || p === 2 || (p === 3 && opt.tail))) continue;
+    let bk = -1, bvv = -1e9; for (let k = 0; k < K; k++) if (lp[t * K + k] > bvv) { bvv = lp[t * K + k]; bk = k; }
+    if (!isLetter(bk) || bvv < SC.EXTRA_P) continue;
+    if (!cur || t - lastF > SC.GAP || cur.p !== p) { cur = { p, f0: t, f1: t, ks: [], lastK: -1, lastT: -9 }; runs.push(cur); }
+    if (bk !== cur.lastK || t - cur.lastT > 1) cur.ks.push(bk);
+    cur.lastK = bk; cur.lastT = t; cur.f1 = t; lastF = t;
+  }
+  if (opt.dbgRuns) opt.dbgRuns.push(...runs.map(r => ({ p: r.p, f0: r.f0, f1: r.f1, h: r.ks.map(k => iv[k]).join('') })));
+  runs.forEach(r => {
+    if (r.ks.length < SC.EXTRA_MIN || (r.f1 - r.f0 + 1) * MO.FD < (r.p === 2 ? SC.EXTRA_IN_S : SC.EXTRA_EDGE_S)) return;
+    let after = -1; wf.forEach((f, wi) => { if (f && f[1] < r.f0) after = wi; }); // آخر كلمة قبل الكلام الزائد
+    issues.push({ type: 'extra', where: r.p === 1 ? 'before' : r.p === 2 ? 'inside' : 'after', after, f0: r.f0, f1: r.f1, heard: r.ks.map(k => iv[k]).join('') });
+  });
+  return { issues, wf, path };
+}
+
+
+/* هل الكلام المسموع s يشبه جزءاً من النص t؟ (مطابقة تقريبية: أقل مسافة تحرير لأي جزء من t ≤ ثلث طول s) */
+function scSkel(x) { return nk(x).replace(/[اويىءأإآؤئة]/g, ''); }
+function scNear(heard, text) {
+  const a = scSkel(heard), b = scSkel(text); if (a.length <= 2) return true; if (!b) return false;
+  let prev = new Array(b.length + 1).fill(0), best = 1e9;
+  for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] || scSim(a[i - 1], b[j - 1]) ? 0 : 1)); prev = cur; }
+  for (let j = 0; j <= b.length; j++) best = Math.min(best, prev[j]);
+  return best <= Math.floor(a.length / 3);
+}
+
+/* مشاكل النص نفسه (دون صوت) */
+function scanTextIssues(words) {
+  const out = [];
+  words.forEach((w, i) => {
+    const s = String(w);
+    if (/[A-Za-z\u0400-\u04FF]/.test(s) && /[\u0621-\u064A]/.test(s)) out.push({ type: 'text', w: i, why: 'حروف غير عربية داخل الكلمة' });
+    else if (/[\u06A9\u06CC\u06BE\u067E\u0686\u06AF]/.test(s)) out.push({ type: 'text', w: i, why: 'حرف فارسي بدلاً من العربي' });
+    if (/([\u0621-\u064A])\1\1/.test(s.replace(/[\u064B-\u065F\u0670\u0640]/g, ''))) out.push({ type: 'text', w: i, why: 'حرف مكرر ثلاث مرات' });
+    if (/^[\u064B-\u0652]/.test(s)) out.push({ type: 'text', w: i, why: 'علامة تشكيل في أول الكلمة' });
+    if (/[\u064B-\u0652]{3,}/.test(s)) out.push({ type: 'text', w: i, why: 'علامات تشكيل متراكمة' });
+    if (/\d/.test(s) && /[\u0621-\u064A]/.test(s)) out.push({ type: 'text', w: i, why: 'رقم ملتصق بكلمة' });
+    if (i > 0 && nk(s) && nk(s).length > 1 && nk(s) === nk(words[i - 1])) out.push({ type: 'text', w: i, why: 'كلمة مكررة مرتين متتاليتين' });
+  });
+  return out;
+}
+
+/* المسح كله. verses: [{id, words:[...], ws:[start...], we:[end...]}] بالثواني (التوقيت الحالي)
+   store/K/blank/delim/V: مخرجات النموذج للصوت كله. opt: {ends, words(Set nk)} */
+function SCAN_CORE(verses, store, nF, K, blank, delim, V, opt) {
+  const iv = scanIv(V), FD = MO.FD, out = [];
+  let cursor = 0;
+  const vs = verses.filter(v => v.words && v.words.length);
+  vs.forEach((v, vi) => {
+    const issues = [];
+    scanTextIssues(v.words).forEach(x => issues.push(x));
+    const tok = v.words.map(w => faTokens(V, w));
+    const s0 = Math.min(...v.ws.filter(Number.isFinite)), e0 = Math.max(...v.we.filter(Number.isFinite));
+    const nx = vs[vi + 1];
+    const nxS = nx ? Math.min(...nx.ws.filter(Number.isFinite)) : nF * FD;
+    const last = vi === vs.length - 1, first = vi === 0;
+    let f0 = first ? 0 : cursor;
+    f0 = Math.min(f0, Math.max(0, Math.floor((s0 - 1.5) / FD)));
+    let f1 = Math.min(nF, Math.ceil((last ? nF * FD : Math.max(e0 + 2, nxS + 1)) / FD));
+    if (f1 - f0 < 10) f1 = Math.min(nF, f0 + 10);
+    const T = f1 - f0, { lp, mx } = moLp(store, K, f0, f1);
+    const r = scanVerse(lp, mx, T, K, v.words, tok, blank, delim, iv, { dbgRuns: opt.dbgRuns, high: !!opt.high, tail: last && !opt.ends, dbg: opt.dbg ? (opt.dbg[v.id] = []) : null });
+    r.issues.forEach(x => {
+      if (x.type === 'extra') {
+        if (x.where === 'before' && first && opt.ends) return;
+        // ذيل البيت السابق أو أول هذا البيت (مد في آخر البيت، تكرار القارئ لكلمة) ليس كلاماً زائداً
+        const pv = vi > 0 ? vs[vi - 1].words : [];
+        const near = x.where === 'before' ? pv.slice(-3).concat(v.words.slice(0, 3)) : x.where === 'after' ? v.words.slice(-3) : v.words.slice(Math.max(0, x.after - 1), x.after + 3);
+        if (scNear(x.heard, near.join(' '))) return;
+        const h = nk(x.heard);
+        if (opt.words && [...opt.words].some(w => w.length >= 3 && (h.includes(w) || w.includes(h)))) return;
+        x.t0 = +((f0 + x.f0) * FD).toFixed(2); x.t1 = +((f0 + x.f1) * FD).toFixed(2);
+      }
+      issues.push(x);
+    });
+    // التوقيت: بداية كل كلمة كما سُمعت مقابل المحفوظة
+    let shifted = [];
+    r.wf.forEach((f, wi) => {
+      if (!f || !Number.isFinite(v.ws[wi])) return;
+      if (r.issues.some(x => (x.type === 'word' || x.type === 'letter') && x.w === wi)) return;
+      const ts = (f0 + f[0]) * FD, d = v.ws[wi] - ts;
+      if (Math.abs(d) > SC.SHIFT) shifted.push({ w: wi, d: +d.toFixed(2) });
+    });
+    // أول كلمة وحدها لا تكفي (بدايتها قد تطفو في السكون الذي قبلها)
+    if (shifted.length >= 2 || shifted.some(x => x.w > 0 && Math.abs(x.d) >= SC.SHIFT1)) issues.push({ type: 'timing', ws: shifted });
+    if (opt.trace) opt.trace.push({ id: v.id, win: [+(f0 * FD).toFixed(2), +(f1 * FD).toFixed(2)], s0: +s0.toFixed(2), e0: +e0.toFixed(2), found: r.wf.map(f => f ? +((f0 + f[0]) * FD).toFixed(2) : null), stored: v.ws.map(x => +x.toFixed(2)) });
+    // نهاية البيت كما سُمع (بداية البيت التالي تُبحث من هنا)
+    let endF = -1; r.wf.forEach(f => { if (f && f[1] > endF) endF = f[1]; });
+    cursor = endF >= 0 ? f0 + endF + 1 : f1;
+    if (issues.length) out.push({ id: v.id, issues });
+  });
+  return out;
+}
+
+/* ═══ الربط مع القارئ الأصلي (Java) ═══
+   كل اللي فوق منسوخ حرفياً من AudioStory (نفس الدوال = نفس النتيجة). هنا بس:
+   • الصوت: Java فكّت الصوت لملف 16kHz mono int16 بنفس طريقة AudioStory على الموبايل، والقراية بنفس معادلة lazyAudio
+   • الموديل: نفس فرع faBackend على الموبايل (int16 ⇒ Java ⇒ ONNX Runtime بنفس التطبيع ⇒ المخرجات)
+   • التثبيت: نفس snapLineStartsLazy من غير الحفظ والواجهة */
+const NB = window.N;
+function b64u8(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function u8b64(u) { let s = ''; const C = 0x8000; for (let i = 0; i < u.length; i += C) s += String.fromCharCode.apply(null, u.subarray(i, Math.min(u.length, i + C))); return btoa(s); }
+function nbBe(m) {
+  m = 'ar'; // 17.2: النموذج العربي الكبير فقط
+  const r = JSON.parse(NB.load(m));
+  if (r.error) throw new Error(r.error);
+  const pv = parseVocab(JSON.parse(r.vocab));
+  let cpuSaid = false;
+  const run = async x => {
+    const n = x.length, b = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, x[i])); b[i] = v < 0 ? v * 32768 : v * 32767; }
+    const o = JSON.parse(NB.run(u8b64(new Uint8Array(b.buffer))));
+    if (o.error) throw new Error(o.error);
+    if (o.note) {
+      if (String(o.note).startsWith('cpu:')) { if (!cpuSaid) { cpuSaid = true; NB.log('⚠️ توقف كرت الشاشة أثناء العمل (' + String(o.note).slice(4) + ') — أُكملت المحاذاة على المعالج المركزي'); } }
+      else NB.log('⚠️ ' + o.note);
+    }
+    const u = b64u8(o.b64);
+    return { T: o.T, K: o.K, data: new Float32Array(u.buffer) };
+  };
+  // اختبار سريع (ثانية صمت) زي faBackend بالظبط
+  const t = JSON.parse(NB.run(u8b64(new Uint8Array(32000))));
+  if (t.error) throw new Error(t.error);
+  if (!r.reused) {
+    if (r.note) NB.log('⚠️ ' + r.note);
+    NB.log(r.ep === 'gpu'
+      ? '✅ النموذج العربي الكبير يعمل على كرت الشاشة (دقة ' + (r.precision === 'fp16' ? '16' : '32') + ')'
+      : '⚠️ النموذج العربي الكبير يعمل على المعالج المركزي (' + r.threads + ' أنوية) — السبب: ' + (r.epError || 'غير معروف'));
+  }
+  return { kind: m, ...pv, tokens: w => faTokens(pv.vocab, w), run, done: async () => { try { NB.unload(); } catch (e) {} } };
+}
+function nbAudio(r0, len, mean, gain) {
+  return { native: true, length: len,
+    async get(a, b) { a = Math.max(0, Math.floor(a)); b = Math.min(len, Math.ceil(b)); if (b <= a) return new Float32Array(0);
+      const u = b64u8(NB.pcm(r0 + a, b - a)), raw = new Int16Array(u.buffer, 0, u.length >> 1), f = new Float32Array(raw.length);
+      for (let k = 0; k < raw.length; k++) f[k] = Math.fround(raw[k] / 32768 - mean) * gain; // نفس lazyAudio بالظبط
+      return f; } };
+}
+async function nbSnap(T, A) {
+  let n = 0; const SR = 16000;
+  for (let k = 0; k < T.length; k++) { const t = T[k]; if (!t.ls || t.sep) continue;
+    const a = Math.floor((t.s - 0.3) * SR), b = Math.floor((t.s + 0.15) * SR);
+    if (a < 0 || b > A.length) continue;
+    const a0 = Math.max(0, a - 16), w = await A.get(a0, Math.min(A.length, b + 16)), r = preciseOnset(w, t.s - a0 / SR), o = r == null ? null : r + a0 / SR;
+    if (o != null && Math.abs(o - t.s) <= 0.12) { const lo = k > 0 ? T[k - 1].s + 0.02 : 0; if (o > lo) { t.s = +o.toFixed(3); if (t.e < t.s + 0.05) t.e = t.s + 0.05; n++; } } }
+  return n;
+}
+async function ALIGN(job) {
+  try {
+    const toks = [];
+    job.lines.forEach(l => { if (!l || !l.length) return; l.forEach((w, i) => toks.push({ w, ls: i === 0 })); });
+    const len = job.r1 - job.r0, off = job.r0 / 16000;
+    const A = nbAudio(job.r0, len, job.mean, job.gain);
+    const mkSrc = () => ({ len, get: (a, b) => A.get(a, b) });
+    const mem = new Map(), mkStore = pre => ({ get: i => mem.get(pre + i), put: async (i, row) => { mem.set(pre + i, row); } });
+    let lastP = 0;
+    const PASS = { i: 0, n: 1 };
+    const ctx = { log: m => NB.log(String(m)), checkStop() { if (NB.stopped()) throw new Error('__STOP__'); }, yieldUI: () => new Promise(r => setTimeout(r, 0)),
+      fast: !!job.fast, store: mkStore('E'), stage: async t => NB.log(String(t)), nap: null,
+      prog(c1, nF) { const now = Date.now(); if (now - lastP < 300) return; lastP = now; NB.prog(((PASS.i + (nF > 0 ? c1 / nF : 0)) / PASS.n) * 0.9); },
+      progJobs(q, n) { NB.prog(0.9 + 0.09 * q / Math.max(1, n)); },
+      snap: R => nbSnap(R, A) };
+    const pick = 'safe'; // 17.2: «الأضمن» دائماً (مثل AudioStory)
+    const m = 'ar';
+    let H = nbBe(m);
+    ctx.reload = async () => { try { await H.done(); } catch (e) {} H = nbBe(m); return H; };
+    ctx.name = 'العربي الكبير';
+    // keep: the next part of the batch uses the same model ⇒ leave it loaded (Java unloads at the end)
+    try { await moAlignAll(toks, mkSrc(), H, pick, ctx); } finally { if (!job.keep) { try { await H.done(); } catch (e) {} } }
+    // النتيجة بأزمنة الملف كله؛ مفيش كلمة تعدّي بداية البيت اللي بعد الجزء ولا ترجع قبل اللي قبله
+    const lo = job.prevS != null ? job.prevS : 0, hi = job.nextS != null ? job.nextS : (job.r1 / 16000);
+    const out = []; let q = 0;
+    job.lines.forEach(l => { if (!l || !l.length) { out.push(null); return; }
+      out.push(l.map(() => { const t = toks[q++]; let s = Number.isFinite(t.s) ? t.s + off : lo, e = Number.isFinite(t.e) ? t.e + off : s;
+        s = Math.min(hi, Math.max(lo, s)); e = Math.min(hi, Math.max(s, e)); const x = [t.w, +s.toFixed(3), +e.toFixed(3)]; if (t.sep) x.push(0, 1); return x; })); });
+    const st = { ok: toks.filter(t => t.st === 'ok').length, un: toks.filter(t => t.st === 'un').length, fb: toks.filter(t => t.st === 'fb').length };
+    // 17.2: حالة كل سطر (لأخذ نتيجة أبيات الجزء فقط حين يُحاذى معها سياق من الأبيات المجاورة)
+    const stl = []; q = 0;
+    job.lines.forEach(l => { if (!l || !l.length) { stl.push(null); return; } const c = [0, 0, 0]; l.forEach(() => { const t = toks[q++]; c[t.st === 'un' ? 1 : t.st === 'fb' ? 2 : 0]++; }); stl.push(c); });
+    NB.done(JSON.stringify({ lines: out, st, stl }));
+  } catch (e) {
+    NB.fail(e && e.message === '__STOP__' ? '__STOP__' : String(e && (e.stack || e.message) || e));
+  }
+}
+/* 17.2: المسح الشامل — النموذج العربي يسمع الصوت كله مرة واحدة (كرت الشاشة)، ثم SCAN_CORE يقارن كل بيت حرفاً حرفاً.
+   صارم: لو نافذة من الصوت فشلت في النموذج يتوقف المسح بالسبب (لا يُبلَّغ عن خلل غير حقيقي). */
+async function SCAN(job) {
+  try {
+    const len = job.r1 - job.r0, off = job.r0 / 16000;
+    const A = nbAudio(job.r0, len, job.mean, job.gain);
+    const src = { len, get: (a, b) => A.get(a, b) };
+    const mem = new Map(), store = { get: i => mem.get(i), put: async (i, r) => { mem.set(i, r); } };
+    let lastP = 0, failed = '';
+    const ctx = { log: (m, k) => { m = String(m); if (k === 'err' && m.indexOf('فشلت بعد كل المحاولات') >= 0 && !failed) failed = m; NB.log(m); },
+      checkStop() { if (NB.stopped()) throw new Error('__STOP__'); }, yieldUI: () => new Promise(r => setTimeout(r, 0)), fast: false, store, nap: null,
+      prog(c1, nF) { const now = Date.now(); if (now - lastP < 300) return; lastP = now; NB.prog(0.97 * c1 / Math.max(1, nF)); } };
+    let H = nbBe('ar');
+    ctx.reload = async () => { try { await H.done(); } catch (e) {} H = nbBe('ar'); return H; };
+    let K = 0, em = null;
+    try {
+      const p = await H.run(new Float32Array(16000)); K = p.K;
+      em = await moEmissions(src, H, K, H.blank, ctx);
+    } finally { try { await H.done(); } catch (e) {} }
+    if (failed) throw new Error('لم يكتمل سماع الصوت كله: ' + failed.replace(/^⚠️\s*/, ''));
+    const verses = job.verses.map(v => ({ id: v.id, words: v.words, ws: v.ws.map(x => x - off), we: v.we.map(x => x - off) }));
+    const out = SCAN_CORE(verses, store, em.nF, K, H.blank, H.delim, H.vocab, { ends: !!job.ends, words: new Set((job.words || []).map(nk).filter(Boolean)), high: !!job.high });
+    out.forEach(r => r.issues.forEach(x => { if (x.t0 != null) { x.t0 = +(x.t0 + off).toFixed(2); x.t1 = +(x.t1 + off).toFixed(2); } }));
+    NB.done(JSON.stringify({ scan: out, sec: +(em.nF * MO.FD).toFixed(1) }));
+  } catch (e) {
+    NB.fail(e && e.message === '__STOP__' ? '__STOP__' : String(e && (e.stack || e.message) || e));
+  }
+}
+function RUN(job) { return job.kind === 'scan' ? SCAN(job) : ALIGN(job); }
+NB.ready();
+
+</script></body></html>

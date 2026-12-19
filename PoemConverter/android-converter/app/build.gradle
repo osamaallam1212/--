@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+def ksFile = project.findProperty('KS_FILE')
+
+android {
+    namespace 'poem.converter'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'poem.converter.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 3
+        versionName '17.2'
+    }
+
+    signingConfigs {
+        release {
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword 'htmlapk'
+                keyAlias 'htmlapk'
+                keyPassword 'htmlapk'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ksFile) signingConfig signingConfigs.release
+        }
+    }
+
+    androidResources {
+        noCompress 'apk', 'exe', 'png'
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
